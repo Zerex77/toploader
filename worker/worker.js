@@ -7,12 +7,13 @@
 //   GET /pokemon/meta                 current Pokémon TCG meta decks (Limitless)
 // Cron: daily price snapshot of every tracked card into Supabase toploader_prices.
 
+const GN = q => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
 const FEEDS = [
-  { game: 'pokemon', source: 'PokeBeach', url: 'https://www.pokebeach.com/feed' },
-  { game: 'pokemon', source: 'r/PokemonTCG', url: 'https://www.reddit.com/r/PokemonTCG/top/.rss?t=week' },
+  { game: 'pokemon', source: 'Google News', url: GN('"Pokemon TCG" OR "Pokémon TCG" when:14d'), google: true },
+  { game: 'pokemon', source: 'Google News', url: GN('"Pokemon cards" new set when:14d'), google: true },
   { game: 'mtg', source: 'MTGGoldfish', url: 'https://www.mtggoldfish.com/feed' },
   { game: 'mtg', source: 'EDHREC', url: 'https://edhrec.com/articles/feed' },
-  { game: 'mtg', source: 'r/magicTCG', url: 'https://www.reddit.com/r/magicTCG/top/.rss?t=week' },
+  { game: 'mtg', source: 'Google News', url: GN('"Magic: The Gathering" when:14d'), google: true },
 ];
 
 const UA = 'Toploader/1.0 (personal card collection app)';
@@ -63,12 +64,16 @@ async function news() {
   const results = await Promise.allSettled(FEEDS.map(async f => {
     const res = await fetch(f.url, { headers: { 'User-Agent': UA, Accept: 'application/rss+xml, application/atom+xml, text/xml' } });
     if (!res.ok) throw new Error(f.source + ' ' + res.status);
-    return parseFeed(await res.text()).slice(0, 15).map(i => ({ ...i, game: f.game, source: f.source }));
+    return parseFeed(await res.text()).slice(0, f.google ? 20 : 15).map(i => f.google
+      // Google News: credit the original publisher and drop the " - Publisher" title suffix.
+      ? { ...i, game: f.game, source: i.publisher || f.source, title: i.publisher ? i.title.replace(new RegExp('\\s+-\\s+' + i.publisher.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'), '') : i.title, summary: '' }
+      : { ...i, game: f.game, source: f.source });
   }));
   const items = results.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
   const seen = new Set();
   return items
-    .filter(i => i.title && i.url && !seen.has(i.url) && seen.add(i.url))
+    .filter(i => i.title && i.url && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
+    .map(({ publisher, ...i }) => i)
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 }
 
@@ -84,6 +89,7 @@ function parseFeed(xml) {
       url: clean(link || ''),
       date: d && !isNaN(d) ? d.toISOString() : null,
       summary: clean(tag('description') || tag('summary') || tag('content') || '').slice(0, 220),
+      publisher: clean(tag('source') || ''),
     };
   });
 }
@@ -91,7 +97,7 @@ function parseFeed(xml) {
 function clean(s) {
   return s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ')
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim();
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&[a-z]+;/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 /* ---------------- EDHREC ---------------- */
@@ -120,12 +126,16 @@ async function averageDeck(slug) {
   const data = await edhrecJson(`average-decks/${slug}`);
   // Find a decklist: the page carries an array of "1 Card Name" strings.
   let lines = null;
-  (function walk(o) {
+  // Current format: deck.cards = { Land: [["Mountain", 30], ...], Creature: [...] }
+  if (data?.deck?.cards && typeof data.deck.cards === 'object') {
+    lines = Object.values(data.deck.cards).flat().filter(x => Array.isArray(x) && typeof x[0] === 'string').map(([n, q]) => `${q || 1} ${n}`);
+  }
+  if (!lines) (function walk(o) {
     if (lines || !o || typeof o !== 'object') return;
     if (Array.isArray(o) && o.length > 40 && o.every(x => typeof x === 'string' && /^\d+\s+\S/.test(x))) { lines = o; return; }
     for (const k of Object.keys(o)) walk(o[k]);
   })(data);
-  const commander = data?.container?.json_dict?.card?.name || data?.header?.replace(/\s*\(.*$/, '') || null;
+  const commander = data?.container?.json_dict?.card?.name || data?.header?.replace(/^Average Deck for\s+/i, '').replace(/\s*\(.*$/, '') || null;
   let cards;
   if (lines) {
     cards = lines.map(l => { const m = l.match(/^(\d+)\s+(.+)$/); return { qty: +m[1], name: m[2].trim(), board: 'main' }; });

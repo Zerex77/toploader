@@ -38,24 +38,16 @@ The camera only works over **https**, and GitHub Pages provides https. With no f
 
 Cards you added before signing in are uploaded automatically the first time you sign in.
 
-## 3. Feeds server (Cloudflare Worker, free)
+## 3. Feeds server (Supabase Edge Function — already deployed)
 
-The Worker powers the news feed, popular Commander decks, the Pokémon meta, imports from Moxfield and Archidekt links, and the daily price-history snapshot.
+News, popular Commander decks, the Pokémon meta, Moxfield/Archidekt imports and the daily price snapshot run in the
+`toploader-feeds` Edge Function (`supabase/functions/toploader-feeds/index.ts`) on the same Supabase project.
+A pg_cron job (`supabase/cron.sql`) calls `/snapshot` every day at 09:17 UTC to record prices for every tracked card.
 
-**Dashboard method (no tools to install):**
-1. Go to https://dash.cloudflare.com, then **Workers & Pages → Create → Create Worker**. Name it `toploader-feeds` and click **Deploy**.
-2. Click **Edit code**, replace everything with the contents of `worker/worker.js`, and click **Deploy**.
-3. Go to **Settings → Variables and Secrets** and add these as **Secret**s:
-   - `SUPABASE_URL`: your project URL
-   - `SUPABASE_SERVICE_KEY`: from Supabase **Project Settings → API → service_role**. Keep this key private. It goes in the Worker only, never in the website.
-4. Go to **Settings → Triggers → Cron Triggers** and add `17 9 * * *`. That runs the price snapshot once a day.
-5. Copy the Worker URL (`https://toploader-feeds.<you>.workers.dev`) into `WORKER_URL` in `js/config.js` and commit.
+To redeploy after editing: `supabase functions deploy toploader-feeds` (or paste the file into Dashboard → Edge Functions).
 
-To check it's working, open `<worker-url>/news` in a browser. You should see JSON.
-
-**Command-line method:** `cd worker && npx wrangler deploy`, then run `npx wrangler secret put SUPABASE_URL` and `npx wrangler secret put SUPABASE_SERVICE_KEY`.
-
-Once the site is live, you can lock the Worker to it by setting the variable `ALLOWED_ORIGIN = "https://<you>.github.io"`.
+*Alternative:* `worker/` holds the same server as a Cloudflare Worker if you ever want to move it off Supabase —
+set `WORKER_URL` in `js/config.js` to the Worker URL.
 
 ## 4. Optional
 

@@ -47,7 +47,7 @@ function drawMine() {
 }
 
 function needWorker(box) {
-  box.innerHTML = `<div class="notice">Popular decks and imports from links need the free feeds server. Follow “Cloudflare Worker” in the README, then add its URL to <code>js/config.js</code>. Pasting a decklist works now.</div>`;
+  box.innerHTML = `<div class="notice">Popular decks and imports from links need the free feeds server. See the README to set it up. Pasting a decklist works now.</div>`;
 }
 
 async function drawHot() {

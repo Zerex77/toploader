@@ -49,7 +49,7 @@ async function drawReleases() {
 async function drawFeed() {
   const box = root.querySelector('#n-feed');
   if (!workerEnabled()) {
-    box.innerHTML = `<div class="notice">The news feed needs the free feeds server (README → Cloudflare Worker). Until then:
+    box.innerHTML = `<div class="notice">The news feed needs the feeds server (see README). Until then:
       <a target="_blank" rel="noopener" href="https://www.pokebeach.com">PokeBeach</a> ·
       <a target="_blank" rel="noopener" href="https://magic.wizards.com/en/news">Wizards news</a> ·
       <a target="_blank" rel="noopener" href="https://edhrec.com/articles">EDHREC</a> ·

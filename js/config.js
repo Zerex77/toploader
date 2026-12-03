@@ -6,9 +6,9 @@ export const CONFIG = {
   SUPABASE_URL: 'https://eiftinbzwcuxalnnmjra.supabase.co',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVpZnRpbmJ6d2N1eGFsbm5tanJhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4OTg2MDQsImV4cCI6MjEwNzQ3NDYwNH0.Jf6X047-EfWm3EUxkCIX4YLACZLmrnqXFzOAwQrlNEg',
 
-  // Your Cloudflare Worker URL, e.g. https://toploader-feeds.yourname.workers.dev
+  // Feeds server: the toploader-feeds Supabase Edge Function (or a Cloudflare Worker URL).
   // Powers News, Hot Commanders, popular deck imports and daily price history.
-  WORKER_URL: '',
+  WORKER_URL: 'https://eiftinbzwcuxalnnmjra.supabase.co/functions/v1/toploader-feeds',
 
   // Optional: free key from https://dev.pokemontcg.io raises Pokémon API rate limits.
   POKEMON_TCG_API_KEY: '',
