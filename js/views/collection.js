@@ -25,7 +25,7 @@ export function render(el) {
     <div class="chips" id="c-binders"></div>
     <div id="c-out" style="margin-top:12px"></div>
     <h2>Backup</h2>
-    <div class="row wrap"><button class="btn sm" id="c-csv">Export CSV</button><span class="small muted">Full backup and restore are under Account.</span></div>`;
+    <div class="row wrap"><button class="btn sm" id="c-csv">Export CSV</button></div>`;
 
   root.querySelector('#c-add').onclick = () => openSearch();
   root.querySelector('#c-import').onclick = () => openImport();
@@ -64,7 +64,7 @@ function draw() {
   root.querySelector('#c-binders').innerHTML = bs.length ? bs.map(b => `<button class="chip ${b === binder ? 'on' : ''}" data-b="${esc(b)}">${esc(b)}</button>`).join('') : '';
   const out = root.querySelector('#c-out');
   if (!items().length) {
-    out.innerHTML = `<div class="empty"><b>No cards yet</b>Scan a card, search for one, or bring your collection over from Collectr, TCGplayer, ManaBox or Moxfield.<div class="row" style="justify-content:center;margin-top:12px"><a class="btn primary" href="#/scan">Scan</a><button class="btn" id="c-import2">Import collection</button></div></div>`;
+    out.innerHTML = `<div class="empty"><b>No cards yet</b>Scan, search, or import from another app.<div class="row" style="justify-content:center;margin-top:12px"><a class="btn primary" href="#/scan">Scan</a><button class="btn" id="c-import2">Import collection</button></div></div>`;
     out.querySelector('#c-import2').onclick = () => openImport();
     return;
   }

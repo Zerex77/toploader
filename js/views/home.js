@@ -36,10 +36,9 @@ function draw() {
 
   if (!its.length) {
     root.innerHTML = `
-      <div class="eyebrow">Welcome</div><h1>Your cards, priced live.</h1>
-      <p class="sub">Your Pokémon and MTG collection, priced and tracked automatically.</p>
+      <h1>Your cards, priced live.</h1>
       <div class="hero"><div class="label">Portfolio value</div><div class="big">$0.00</div>
-        <div class="muted">Scan or add your first card to start tracking.</div></div>
+        </div>
       <div class="two" style="margin-top:14px">
         <a class="btn primary" href="#/scan">Scan a card</a>
         <button class="btn" id="h-add">Search & add</button>
@@ -66,7 +65,7 @@ function draw() {
       <div class="row"><div class="label">Portfolio value</div><span class="spacer"></span>
         <button class="btn sm" id="h-refresh">Refresh</button></div>
       <div class="big">${money(p.total)}</div>
-      <div class="row wrap" style="gap:8px">${change != null ? deltaHtml(change, prevSnap.total) + ` <span class="small muted mono">${rangeLabel}</span>` : '<span class="small muted">Change shows after a second day of tracking.</span>'}</div>
+      <div class="row wrap" style="gap:8px">${change != null ? deltaHtml(change, prevSnap.total) + ` <span class="small muted mono">${rangeLabel}</span>` : ''}</div>
       <div class="chart-wrap">${sparkline(s.map(x => ({ d: x.day, v: x.total })), { w: 600, h: 150, holo: true })}</div>
       <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="stats">
@@ -75,7 +74,6 @@ function draw() {
         <div class="stat"><b>${money(p.mtg, { cents: false })}</b><span>MTG</span></div>
       </div>
       ${gain != null ? `<div class="small" style="margin-top:10px">Cost basis <span class="mono">${money(p.cost)}</span> · ${deltaHtml(gain, p.cost)} overall</div>` : ''}
-      <div class="small muted" style="margin-top:8px">Prices updated ${state.meta.lastRefresh ? timeAgo(state.meta.lastRefresh) : 'when cards were added'}${p.priced < p.count ? ` · ${p.count - p.priced} cards have no market price` : ''}</div>
     </div>
 
     ${movers.length ? `<h2>Movers <small>7-day change</small></h2><div class="list">${movers.map(moverRow).join('')}</div>` : ''}

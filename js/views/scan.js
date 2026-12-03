@@ -156,12 +156,12 @@ async function analyze(cardCanvas, { manual }) {
         out.innerHTML = `<div class="result-card"><h2>No match found</h2>
           <div class="row" style="align-items:flex-start;gap:12px">
             <img src="${shot}" alt="What the camera captured" style="width:96px;border-radius:8px;border:1px solid var(--line)">
-            <p class="small muted" style="margin:0">Read: “${esc(readLine)}”.<br>This is what the camera captured. The card should fill the picture, with the name along the top edge and the number along the bottom. Try again with less glare, or search by name.</p>
+            <p class="small muted" style="margin:0">Fill the frame with the card and cut the glare.</p>
           </div>
           <button class="btn block" id="sc-manual" style="margin-top:10px">Search “${esc(r.read.name || '')}”</button></div>`;
         out.querySelector('#sc-manual').onclick = () => openSearch({ game, initial: r.read.name || '' });
       } else {
-        hint(`Couldn't read it (saw “${readLine}”). Tilt to cut glare.`);
+        hint(`Couldn't read it. Tilt to cut glare.`);
       }
       frameColor('#f06a6a');
     } else if (r.confident && !state.settings.rapid) {
@@ -175,7 +175,7 @@ async function analyze(cardCanvas, { manual }) {
       navigator.vibrate?.([20, 40, 20]);
       clearTimeout(analyze._t); analyze._t = setTimeout(() => { if (!paused && root.isConnected) root.querySelector('#sc-out').innerHTML = ''; }, 6000);
       out.innerHTML = `<div class="result-card"><h2>Added <small>${esc(readLine)}</small></h2>${resultRow(results[0])}
-        ${results.length > 1 ? `<p class="small muted">Wrong one? Tap the right card below to add it instead (remove the wrong copy from its card page).</p>
+        ${results.length > 1 ? `<p class="small muted">Wrong one? Tap the right card.</p>
         <div class="list">${results.slice(1, 6).map(resultRow).join('')}</div>` : ''}</div>`;
     } else {
       paused = true;

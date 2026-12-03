@@ -10,7 +10,6 @@ export function render(el) {
   root = el;
   root.innerHTML = `
     <h1>News & releases</h1>
-    <p class="sub">Release dates, meta shifts and announcements for Pokémon and Magic.</p>
     <h2>Release calendar</h2>
     <div id="n-rel"><div class="skeleton"></div></div>
     <h2>Latest news <span class="seg" id="n-src"><button data-s="all" class="on">All</button><button data-s="pokemon">Pokémon</button><button data-s="mtg">MTG</button></span></h2>
@@ -39,11 +38,10 @@ async function drawReleases() {
     <div class="grow"><div class="t">${esc(s.name)}</div><div class="s">${s.game === 'mtg' ? 'MTG' : 'Pokémon'} · ${esc(s.type || '')}</div></div>
     <div class="v small">${new Date(s.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</div></a>`;
   box.innerHTML = `
-    <div class="small muted" style="margin:0 2px 6px;font-weight:700">UPCOMING</div>
+    <div class="small muted" style="margin:0 2px 6px;font-weight:500">Upcoming</div>
     <div class="list">${upcoming.map(row).join('') || '<p class="small muted">No announced dates found.</p>'}</div>
-    <div class="small muted" style="margin:14px 2px 6px;font-weight:700">RECENTLY RELEASED</div>
-    <div class="list">${recent.map(row).join('')}</div>
-    <p class="small muted">MTG dates from Scryfall (includes announced sets). Pokémon sets appear once released, so upcoming Pokémon sets show up in the news feed first.</p>`;
+    <div class="small muted" style="margin:14px 2px 6px;font-weight:500">Recently released</div>
+    <div class="list">${recent.map(row).join('')}</div>`;
 }
 
 async function drawFeed() {

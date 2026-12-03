@@ -24,12 +24,13 @@ export function openImport() {
 
 function step1(body, m) {
   body.innerHTML = `
-    <p class="small muted" style="margin:-4px 0 12px">Bring cards over from Collectr, TCGplayer, ManaBox, Moxfield and more. Export a CSV from that app, then pick the file here. Nothing is added until you review it.</p>
-    <label class="btn primary block" style="justify-content:center"><input type="file" id="im-file" accept=".csv,.txt,.tsv,text/csv,text/plain" hidden>Choose export file</label>
-    <div class="eyebrow" style="margin:16px 0 6px">Or paste a list</div>
-    <textarea class="input" id="im-text" rows="5" placeholder="4 Lightning Bolt (2XM) 117&#10;1 Charizard 4/102&#10;Pikachu ex SVI 63"></textarea>
-    <button class="btn block" id="im-read" style="margin-top:8px">Read list</button>
-    <details style="margin-top:14px"><summary class="small" style="cursor:pointer">How to export from other apps</summary>
+    <p class="small muted" style="margin:-4px 0 12px">Collectr, TCGplayer, ManaBox, Moxfield and more.</p>
+    <label class="btn primary block" style="justify-content:center"><input type="file" id="im-file" accept=".csv,.txt,.tsv,text/csv,text/plain" hidden>Choose CSV file</label>
+    <details style="margin-top:14px"><summary class="small" style="cursor:pointer">Paste a list instead</summary>
+      <textarea class="input" id="im-text" rows="5" style="margin-top:8px" placeholder="4 Lightning Bolt (2XM) 117&#10;1 Charizard 4/102"></textarea>
+      <button class="btn block" id="im-read" style="margin-top:8px">Read list</button>
+    </details>
+    <details style="margin-top:10px"><summary class="small" style="cursor:pointer">How do I export?</summary>
       <div class="list" style="margin-top:6px">${HOW.map(([a, t]) => `<div class="li" style="display:block"><div class="t">${esc(a)}</div><div class="s" style="white-space:normal">${esc(t)}</div></div>`).join('')}</div>
     </details>`;
   const go = text => {
@@ -93,7 +94,7 @@ function review(body, m, rows, binder, source) {
         <div class="card" style="padding:10px"><div class="small muted">Check</div><div class="mono" style="font-size:20px;color:var(--accent)">${check.length}</div></div>
         <div class="card" style="padding:10px"><div class="small muted">Not found</div><div class="mono" style="font-size:20px;color:var(--down)">${miss.length}</div></div>
       </div>
-      ${check.length ? `<div class="eyebrow" style="margin-bottom:4px">Best guess — check the printing</div><div class="list">${check.slice(0, 150).map(r => line(r, rows.indexOf(r), 'check')).join('')}</div>${check.length > 150 ? `<p class="small muted">+${check.length - 150} more</p>` : ''}` : ''}
+      ${check.length ? `<div class="eyebrow" style="margin-bottom:4px">Check printing</div><div class="list">${check.slice(0, 150).map(r => line(r, rows.indexOf(r), 'check')).join('')}</div>${check.length > 150 ? `<p class="small muted">+${check.length - 150} more</p>` : ''}` : ''}
       ${miss.length ? `<div class="eyebrow" style="margin:12px 0 4px">Couldn't find</div><div class="list">${miss.slice(0, 150).map(r => line(r, rows.indexOf(r), 'miss')).join('')}</div>${miss.length > 150 ? `<p class="small muted">+${miss.length - 150} more</p>` : ''}` : ''}
       ${ok.length ? `<details style="margin-top:12px"><summary class="small" style="cursor:pointer">Show ${ok.length} matched</summary><div class="list">${ok.slice(0, 300).map(r => line(r, rows.indexOf(r), 'ok')).join('')}</div></details>` : ''}
       <div style="position:sticky;bottom:0;background:var(--panel);padding-top:12px;margin-top:12px">

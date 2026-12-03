@@ -37,7 +37,7 @@ function draw(m) {
       ${backupHtml()}`;
   } else if (!sync.user) {
     el.innerHTML = `<h3>Sign in <button class="btn sm" data-x>Close</button></h3>
-      <p class="small muted">Sign in to sync your collection and decks across all your devices. Cards already on this device are uploaded to your account.</p>
+      <p class="small muted">Sync across your devices.</p>
       <label class="field"><span>Email</span><input class="input" id="a-email" type="email" autocomplete="email"></label>
       <label class="field"><span>Password</span><input class="input" id="a-pass" type="password" autocomplete="current-password"></label>
       <div class="row"><button class="btn primary block" id="a-in">Sign in</button><button class="btn block" id="a-up">Create account</button></div>
@@ -65,7 +65,7 @@ function draw(m) {
   } else {
     el.innerHTML = `<h3>Account <button class="btn sm" data-x>Close</button></h3>
       <p>Signed in as <b>${esc(sync.user.email)}</b></p>
-      <p class="small muted">Sync: ${esc(sync.status)}${sync.error ? ' — ' + esc(sync.error) : ''}. Changes upload automatically and download when you open the app.</p>
+      <p class="small muted">${sync.error ? 'Sync error: ' + esc(sync.error) : 'Synced'}</p>
       <div class="row"><button class="btn" id="a-sync">Sync now</button><span class="spacer"></span><button class="btn danger" id="a-out">Sign out</button></div>
       ${backupHtml()}`;
     el.querySelector('#a-sync').onclick = async () => { try { await push(); await pull(); toast('Synced'); draw(m); } catch (e) { toast(e.message); } };

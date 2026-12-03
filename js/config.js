@@ -1,7 +1,7 @@
 // Toploader configuration.
 // Fill these in after following README.md. Every value is safe to ship in a public site:
 // the Supabase anon key is meant to be public (row-level security protects the data).
-export const APP_VERSION = '1.5 (import)';
+export const APP_VERSION = '1.6 (clean type)';
 
 export const CONFIG = {
   // Supabase project (Settings → API). Leave blank to run in local-only mode (no accounts/sync).

@@ -43,7 +43,7 @@ function draw() {
   const line = l => `<div class="deck-line">
         ${l.info?.image ? `<img src="${esc(l.info.image)}" alt="" loading="lazy" style="width:34px;height:47px;object-fit:cover;border-radius:2px">` : '<span style="width:34px;height:47px;background:var(--panel-2);border-radius:2px;display:block"></span>'}
         <span class="n">${l.info?.key ? `<a href="#/card/${encodeURIComponent(l.info.key)}">${esc(l.name)}</a>` : esc(l.name)}
-          <span class="own ${l.missing === 0 ? 'have' : l.have > 0 ? 'part' : 'miss'}">${isBasic(l.name) ? 'BASIC' : l.missing === 0 ? `OWNED ×${l.qty}` : l.have > 0 ? `OWN ${l.have}/${l.qty}` : 'MISSING'}${l.qty > 1 ? ` · ×${l.qty}` : ''}</span></span>
+          <span class="own ${l.missing === 0 ? 'have' : l.have > 0 ? 'part' : 'miss'}">${isBasic(l.name) ? 'Basic' : l.missing === 0 ? `Owned` : l.have > 0 ? `Own ${l.have}/${l.qty}` : 'Missing'}${l.qty > 1 ? ` · ×${l.qty}` : ''}</span></span>
         <span class="p">${l.unit != null ? money(l.unit) : '—'}</span>
         <button class="x" data-rm="${esc(l.name)}" aria-label="Remove ${esc(l.name)}">✕</button>
       </div>`;
@@ -65,7 +65,7 @@ function draw() {
       <div class="stat"><b>${d.priced ? money(cv.fullCost, { cents: false }) : '…'}</b><span>deck value</span></div>
       <div class="stat"><b>${missCount}</b><span>missing</span></div>
     </div>
-    <div class="small muted" style="margin-top:8px">${d.pricedAt ? `Cheapest finish of a common printing, priced ${timeAgo(d.pricedAt)}. ` : pricing ? 'Pricing cards… ' : ''}Basic lands and energy count as owned.</div>
+    ${pricing ? '<div class="small muted" style="margin-top:8px">Pricing…</div>' : ''}
 
     <div class="tabs" id="k-filter">${[['all', 'All'], ['missing', `Missing ${missCount}`], ['owned', `Owned ${cv.have}`]].map(([f, l]) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${cmd.length && filter !== 'missing' || cmd.some(l => l.missing) ? `<div class="section-head"><span>Commander</span></div>${cmd.map(line).join('')}` : ''}
@@ -81,7 +81,7 @@ function draw() {
       <button class="btn sm" id="k-rename">Rename</button>
       <button class="btn sm danger" id="k-del">Delete</button>
     </div>
-    ${missing.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(missing, d.game))}">BUY ${missCount} MISSING${d.priced ? ' · ' + money(cv.missingCost) : ''} ↗</a></div>` : ''}`;
+    ${missing.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(missing, d.game))}">Buy ${missCount} missing${d.priced ? ' · ' + money(cv.missingCost) : ''} ↗</a></div>` : ''}`;
 
   root.querySelector('#k-filter').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; draw(); } };
   root.querySelector('#k-price').onclick = runPricing;

@@ -69,7 +69,7 @@ export function confirmBox(text, okLabel = 'Delete') {
 // Sparkline / area chart from [{d, v}] points.
 export function sparkline(points, { w = 300, h = 80, area = true, holo = false } = {}) {
   const pts = points.filter(p => p.v != null);
-  if (pts.length < 2) return `<svg viewBox="0 0 ${w} ${h}"><text x="${w / 2}" y="${h / 2}" fill="#8A96A7" font-size="12" font-family="JetBrains Mono, monospace" text-anchor="middle">History builds up as prices are tracked daily</text></svg>`;
+  if (pts.length < 2) return `<svg viewBox="0 0 ${w} ${h}"><text x="${w / 2}" y="${h / 2}" fill="#8A96A7" font-size="12" font-family="Geist Mono, monospace" text-anchor="middle">No history yet</text></svg>`;
   const vs = pts.map(p => p.v);
   const min = Math.min(...vs), max = Math.max(...vs);
   const span = max - min || 1;

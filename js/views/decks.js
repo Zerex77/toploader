@@ -10,7 +10,6 @@ export function render(el) {
   root = el;
   root.innerHTML = `
     <div class="row"><h1>Decks</h1><span class="spacer"></span><button class="btn primary" id="d-new">+ New deck</button></div>
-    <p class="sub">See what you already own, what's missing, and what it costs to finish.</p>
     <div id="d-mine"></div>
     <h2>Popular Commander decks <span class="seg" id="d-period"><button data-p="week" class="on">Week</button><button data-p="month">Month</button><button data-p="year">Year</button></span></h2>
     <div id="d-hot"></div>
@@ -59,8 +58,7 @@ async function drawHot() {
     box.innerHTML = `<div class="grid">${list.slice(0, 24).map((c, i) => `<button class="tile" data-slug="${esc(c.slug)}" data-name="${esc(c.name)}" data-img="${esc(c.image || '')}">
       <div class="img">${c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="">` : ''}</div>
       <span class="badge">#${i + 1}</span>
-      <div class="meta"><div class="name">${esc(c.name)}</div><div class="set">${c.decks ? c.decks.toLocaleString() + ' decks' : ''}</div></div></button>`).join('')}</div>
-      <p class="small muted">Source: EDHREC. Tap a commander to load its average deck and check it against your collection.</p>`;
+      <div class="meta"><div class="name">${esc(c.name)}</div><div class="set">${c.decks ? c.decks.toLocaleString() + ' decks' : ''}</div></div></button>`).join('')}</div>`;
     box.onclick = async e => {
       const t = e.target.closest('[data-slug]'); if (!t) return;
       toast('Loading average deck…');
@@ -86,8 +84,7 @@ async function drawPokeMeta() {
     const list = await getPokemonMeta();
     if (!list.length) throw new Error('No data');
     box.innerHTML = `<div class="list">${list.slice(0, 12).map(d => `<a class="li" target="_blank" rel="noopener" href="${esc(d.url)}">
-      <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${esc(d.share || '')}${d.count ? ` · ${d.count} players` : ''}</div></div><div class="v small">Lists ↗</div></a>`).join('')}</div>
-      <p class="small muted">Source: Limitless TCG. Open a deck, copy its list (export as text), then use New deck → Paste to see what you own.</p>`;
+      <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${esc(d.share || '')}${d.count ? ` · ${d.count} players` : ''}</div></div><div class="v small">Lists ↗</div></a>`).join('')}</div>`;
   } catch {
     box.innerHTML = `<p class="small muted">Couldn't load the meta right now. <a target="_blank" rel="noopener" href="https://limitlesstcg.com/decks">Open Limitless TCG ↗</a></p>`;
   }
@@ -97,9 +94,8 @@ function openNewDeck() {
   const m = modal(`<h3>New deck <button class="btn sm" data-close>Cancel</button></h3>
     <div class="seg" id="n-game" style="margin-bottom:8px"><button data-g="mtg" class="on">MTG</button><button data-g="pokemon">Pokémon</button></div>
     <label class="field"><span>Deck name</span><input class="input" id="n-name" placeholder="e.g. Krenko Goblins"></label>
-    <label class="field"><span>Import from link (Moxfield or Archidekt)</span><input class="input" id="n-url" placeholder="https://www.moxfield.com/decks/…"></label>
-    <label class="field"><span>…or paste a decklist</span><textarea class="input" id="n-list" placeholder="1 Krenko, Mob Boss\n1 Sol Ring\n...\n\nPokémon Live exports work too:\n4 Charizard ex OBF 125"></textarea></label>
-    <p class="small muted">MTG: put the commander under a "Commander" line, or pick it after import.</p>
+    <label class="field"><span>Moxfield or Archidekt link</span><input class="input" id="n-url" placeholder="https://www.moxfield.com/decks/…"></label>
+    <label class="field"><span>Or paste a list</span><textarea class="input" id="n-list" placeholder="1 Krenko, Mob Boss\n1 Sol Ring\n...\n\nPokémon Live exports work too:\n4 Charizard ex OBF 125"></textarea></label>
     <button class="btn primary block" id="n-go">Create deck</button>`);
   let game = 'mtg';
   m.el.querySelector('#n-game').onclick = e => {

@@ -24,8 +24,7 @@ export function openSearch({ game = 'all', initial = '', title = 'Add a card', o
     <div class="seg" id="s-game" style="margin-bottom:10px">
       ${['all', 'pokemon', 'mtg'].map(g => `<button data-g="${g}" class="${g === game ? 'on' : ''}">${{ all: 'All', pokemon: 'Pokémon', mtg: 'MTG' }[g]}</button>`).join('')}
     </div>
-    <div class="search">${searchIcon}<input class="input" id="s-q" placeholder="Name, or name + number (e.g. Charizard ex 199)" autocomplete="off" value="${esc(initial)}"></div>
-    <p class="small muted" style="margin:8px 2px">MTG also accepts Scryfall syntax, like <code>e:mkm r:mythic</code>.</p>
+    <div class="search">${searchIcon}<input class="input" id="s-q" placeholder="Card name or number" autocomplete="off" value="${esc(initial)}"></div>
     <div class="list" id="s-res"></div>`);
   const input = m.el.querySelector('#s-q');
   const out = m.el.querySelector('#s-res');
@@ -72,7 +71,7 @@ function itemForm(c, it = {}) {
         <div class="small muted">${esc(c.set || '')} · #${esc(c.number || '')}</div>
         <div style="margin-top:6px">${gameChip(c.game)}</div>
         <div style="margin-top:10px;font-size:22px;font-weight:800" id="f-price">${money(priceFor(c, finish))}</div>
-        <div class="small muted">market price for selected finish</div>
+        <div class="small muted">Market</div>
       </div>
     </div>
     <div class="two">
@@ -85,7 +84,7 @@ function itemForm(c, it = {}) {
       <label class="field"><span>Price paid (each)</span><input class="input" id="f-paid" type="number" step="0.01" inputmode="decimal" placeholder="optional" value="${it.paid ?? ''}"></label>
       <label class="field"><span>My value (each)</span><input class="input" id="f-value" type="number" step="0.01" inputmode="decimal" placeholder="use market" value="${it.value ?? ''}"></label>
     </div>
-    <p class="small muted" id="f-grade-note" style="margin:-4px 2px 6px">Market prices are for raw cards. For a graded slab, enter its value from recent sold listings.</p>
+    <p class="small muted" id="f-grade-note" style="margin:-4px 2px 6px">Graded? Enter its sold value.</p>
     <label class="field"><span>Binder / collection</span><input class="input" id="f-binder" list="binder-list" placeholder="e.g. Trade binder, 151 master set" value="${esc(it.binder || '')}">
       <datalist id="binder-list">${binders().map(b => `<option value="${esc(b)}">`).join('')}</datalist></label>
     <label class="field"><span>Notes</span><input class="input" id="f-notes" value="${esc(it.notes || '')}"></label>`;
