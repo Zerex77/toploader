@@ -211,14 +211,16 @@ async function snapshotPrices(env) {
   // Free plan: ~50 outbound requests per run → up to ~1,000 Pokémon and ~1,500 MTG cards a day.
   const poke = keys.filter(k => k.startsWith('pokemon:')).map(k => k.slice(8)).slice(0, 1000);
   const mtg = keys.filter(k => k.startsWith('mtg:')).map(k => k.slice(4)).slice(0, 1500);
-  for (let i = 0; i < poke.length; i += 25) {
-    const q = encodeURIComponent('(' + poke.slice(i, i + 25).map(id => `id:${id}`).join(' OR ') + ')');
-    const r = await fetch(`https://api.pokemontcg.io/v2/cards?q=${q}&pageSize=25&select=id,tcgplayer`, { headers: env.POKEMON_TCG_API_KEY ? { 'X-Api-Key': env.POKEMON_TCG_API_KEY } : {} });
-    if (!r.ok) continue;
-    for (const c of (await r.json()).data || []) {
-      for (const [finish, p] of Object.entries(c.tcgplayer?.prices || {})) {
-        const price = p.market ?? p.mid ?? p.low;
-        if (price != null) rows.push({ card_key: 'pokemon:' + c.id, day, finish, price });
+  // Pokémon prices from TCGdex, 8 cards at a time.
+  const camel = k => ({ 'reverse-holofoil': 'reverseHolofoil', '1st-edition-holofoil': '1stEditionHolofoil', '1st-edition': '1stEditionNormal', '1st-edition-normal': '1stEditionNormal', 'unlimited-holofoil': 'unlimitedHolofoil' }[k] || k.replace(/-([a-z])/g, (_, c) => c.toUpperCase()));
+  for (let i = 0; i < poke.length; i += 8) {
+    const got = await Promise.all(poke.slice(i, i + 8).map(id => fetch(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(id)}`).then(r => (r.ok ? r.json() : null)).catch(() => null)));
+    for (const c of got) {
+      if (!c) continue;
+      for (const [k, p] of Object.entries(c.pricing?.tcgplayer || {})) {
+        if (!p || typeof p !== 'object') continue;
+        const price = p.marketPrice ?? p.midPrice ?? p.lowPrice;
+        if (price != null) rows.push({ card_key: 'pokemon:' + c.id, day, finish: camel(k), price });
       }
     }
   }

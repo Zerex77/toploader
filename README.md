@@ -3,7 +3,7 @@
 A web app for Pokémon and Magic: The Gathering collectors. It runs on phones, tablets and computers, and you can install it to your home screen.
 
 - **Collection:** binders, conditions, grades, cost basis, CSV export and backups.
-- **Camera scanning:** reads the card name and number, then finds the exact printing. Rapid add mode is for working through a stack.
+- **Camera scanning:** hands-free auto-scan reads the card name and number as soon as a card is steady in the frame, then finds the exact printing. Rapid add mode is for working through a stack.
 - **Live values:** TCGplayer market prices from the Pokémon TCG API and Scryfall, plus Cardmarket 7-day and 30-day trends for Pokémon.
 - **Price history:** a daily record for every card and for your total portfolio value, plus a list of movers.
 - **Deck builder:** paste a list, or import a Moxfield or Archidekt link. Load EDHREC's popular Commander decks. It shows what you own and what's missing, the cost to complete the deck, and a one-tap TCGplayer cart.
@@ -51,14 +51,13 @@ set `WORKER_URL` in `js/config.js` to the Worker URL.
 
 ## 4. Optional
 
-- **Pokémon TCG API key:** a free key from https://dev.pokemontcg.io raises the rate limits. Put it in `POKEMON_TCG_API_KEY` in `config.js`, and add it to the Worker too.
 - **Updates:** after you change files, bump `VERSION` in `sw.js` so installed copies pick up the new version.
 
 ---
 
 ## How values work
 
-- **Raw cards** are priced at the TCGplayer market price for the finish you own (Normal, Holo, Reverse Holo, Foil and so on). Pokémon prices come from pokemontcg.io and MTG prices from Scryfall. Both update about once a day.
+- **Raw cards** are priced at the TCGplayer market price for the finish you own (Normal, Holo, Reverse Holo, Foil and so on). Pokémon prices come from TCGdex and MTG prices from Scryfall. Both update about once a day.
 - **Graded slabs** aren't covered by these price sources. Set **My value** on the card, using recent sold listings (the card page links to eBay sold listings and PriceCharting).
 - **Trends:** Pokémon cards also show Cardmarket's 7-day and 30-day averages straight away. For both games, Toploader records a daily price, so charts and movers fill in over time.
 - **Deck costs** use the cheapest finish of a common printing. Basic lands and basic energy count as owned.
@@ -96,4 +95,4 @@ worker/             Cloudflare Worker (news, EDHREC, imports, Limitless, daily p
 
 ## Data sources
 
-Pokémon TCG API (pokemontcg.io; prices from TCGplayer and Cardmarket), Scryfall (MTG data and prices), EDHREC (popular Commander decks), Limitless TCG (Pokémon meta), and news from PokeBeach, MTGGoldfish, EDHREC and Reddit. Toploader isn't affiliated with any of these services. Card names and images belong to their respective owners.
+TCGdex (Pokémon cards; prices from TCGplayer and Cardmarket), Scryfall (MTG data and prices), EDHREC (popular Commander decks), Limitless TCG (Pokémon meta), and news from PokeBeach, MTGGoldfish, EDHREC and Reddit. Toploader isn't affiliated with any of these services. Card names and images belong to their respective owners.

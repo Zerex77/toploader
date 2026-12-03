@@ -26,6 +26,15 @@ export function getOcr() {
   return workerPromise;
 }
 
+async function ocr(canvas, { digits = false } = {}) {
+  const w = await getOcr();
+  await w.setParameters({
+    tessedit_pageseg_mode: digits ? '7' : '6',
+    tessedit_char_whitelist: digits ? '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ•·.-' : '',
+  });
+  return (await w.recognize(canvas)).data.text || '';
+}
+
 // Map the on-screen card frame to video pixels (video uses object-fit: cover).
 export function cropCard(video, container, frame) {
   const vw = video.videoWidth, vh = video.videoHeight;
@@ -87,7 +96,7 @@ export function parsePokemon(top, bottom) {
   else if (/\bVMAX\b/.test(top)) name = name.replace(/\s*VMAX$/i, '') + ' VMAX';
   else if (/\bVSTAR\b/.test(top)) name = name.replace(/\s*VSTAR$/i, '') + ' VSTAR';
   const m = bottom.replace(/[oO](?=\d)|(?<=\d)[oO]/g, '0').match(/([A-Z]{0,3}\d{1,3})\s*[\/|]\s*([A-Z]{0,3}\d{2,3})/);
-  return { name: name.trim(), number: m ? m[1].replace(/^0+(?=\d)/, '') : null, setTotal: m && /^\d+$/.test(m[2]) ? Number(m[2]) : null };
+  return { name: name.trim(), number: m ? m[1] : null, setTotal: m && /^\d+$/.test(m[2]) ? Number(m[2]) : null };
 }
 
 export function parseMtg(top, bottom) {
@@ -99,20 +108,22 @@ export function parseMtg(top, bottom) {
   return { name, set, number: num ? num.replace(/^0+(?=\d)/, '') : null };
 }
 
-// Returns {read, candidates}
+// Returns {read, raw, candidates}
 export async function recognize(card, game) {
-  const ocr = await getOcr();
   const topBand = game === 'pokemon' ? band(card, 0.05, 0.025, 0.72, 0.085) : band(card, 0.05, 0.035, 0.68, 0.075);
   const botBand = game === 'pokemon' ? band(card, 0.02, 0.88, 0.96, 0.1) : band(card, 0.02, 0.885, 0.6, 0.09);
-  const top = (await ocr.recognize(topBand)).data.text;
-  const bottom = (await ocr.recognize(botBand)).data.text;
+  const top = await ocr(topBand);
+  let bottom = await ocr(botBand, { digits: true });
   if (game === 'pokemon') {
-    const read = parsePokemon(top, bottom);
+    let read = parsePokemon(top, bottom);
+    if (!read.number) {
+      // Second try on the bottom band with normal settings (older cards put the number at the right).
+      bottom += '\n' + await ocr(botBand);
+      read = parsePokemon(top, bottom);
+    }
     let candidates = [];
-    if (read.name && read.number) candidates = await searchPokemon(read.name, { number: read.number, setTotal: read.setTotal }).catch(() => []);
-    if (!candidates.length && read.number && read.setTotal) candidates = await searchPokemon('', { number: read.number, setTotal: read.setTotal }).catch(() => []);
-    if (!candidates.length && read.name) candidates = await searchPokemon(read.name).catch(() => []);
-    if (!candidates.length && read.name.includes(' ')) candidates = await searchPokemon(read.name.split(' ')[0]).catch(() => []);
+    if (read.number || read.name) candidates = await searchPokemon(read.name, { number: read.number, setTotal: read.setTotal, fuzzy: true }).catch(e => { console.warn(e); return []; });
+    if (!candidates.length && read.name && read.number) candidates = await searchPokemon(read.name, { fuzzy: true }).catch(() => []);
     return { read, raw: { top, bottom }, candidates: candidates.slice(0, 24) };
   }
   const read = parseMtg(top, bottom);
@@ -121,10 +132,47 @@ export async function recognize(card, game) {
     const exact = await mtgBySetNumber(read.set, read.number).catch(() => null);
     if (exact) candidates = [exact];
   }
-  if (read.name) {
-    const prints = await searchMtg(read.name).catch(() => []);
-    for (const p of prints) if (!candidates.some(c => c.key === p.key)) candidates.push(p);
-    if (read.set) candidates.sort((a, b) => (b.setCode === read.set) - (a.setCode === read.set));
+  // Try each line we read as a name until Scryfall's fuzzy match finds the card.
+  const lines = [read.name, ...top.split('\n').map(l => l.replace(/[^A-Za-z',\- ]/g, ' ').replace(/\s+/g, ' ').trim())].filter(l => l && l.length >= 3);
+  for (const line of [...new Set(lines)].slice(0, 3)) {
+    const prints = await searchMtg(line).catch(() => []);
+    if (prints.length) {
+      if (!read.name || read.name !== prints[0].name) read.name = prints[0].name;
+      for (const p of prints) if (!candidates.some(c => c.key === p.key)) candidates.push(p);
+      break;
+    }
   }
+  if (read.set) candidates.sort((a, b) => (b.setCode === read.set) - (a.setCode === read.set) || (b.number === read.number) - (a.number === read.number));
   return { read, raw: { top, bottom }, candidates: candidates.slice(0, 24) };
+}
+
+/* ---------- auto-scan helpers ---------- */
+
+// Small grayscale thumbnail of the framed card: used to detect a steady, sharp card.
+export function frameSample(video, container, frame, w = 63, h = 88) {
+  const big = cropCard(video, container, frame);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(big, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data;
+  const gray = new Uint8Array(w * h);
+  let sum = 0;
+  for (let i = 0; i < gray.length; i++) { gray[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) | 0; sum += gray[i]; }
+  const mean = sum / gray.length;
+  let varSum = 0, edge = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    varSum += (gray[i] - mean) ** 2;
+    edge += Math.abs(4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - w] - gray[i + w]);
+  }
+  const n = (w - 2) * (h - 2);
+  return { gray, big, contrast: Math.sqrt(varSum / n), sharp: edge / n };
+}
+
+export function frameDiff(a, b) {
+  if (!a || !b || a.length !== b.length) return 255;
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
+  return s / a.length;
 }
