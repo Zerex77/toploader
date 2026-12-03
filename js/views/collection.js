@@ -2,6 +2,7 @@
 import { esc, money, searchIcon, debounce } from '../ui.js';
 import { items, unitValue, itemTotal, state, save } from '../store.js';
 import { openSearch, binders } from './add.js';
+import { openImport } from './import.js';
 import { tile } from './home.js';
 import { finishLabel } from '../api/cards.js';
 
@@ -11,7 +12,7 @@ export function render(el) {
   root = el;
   const st = state.settings;
   root.innerHTML = `
-    <div class="row"><h1>Collection</h1><span class="spacer"></span><button class="btn primary" id="c-add">+ Add card</button></div>
+    <div class="row"><h1>Collection</h1><span class="spacer"></span><button class="btn" id="c-import">Import</button><button class="btn primary" id="c-add">+ Add card</button></div>
     <p class="sub" id="c-sum"></p>
     <div class="search">${searchIcon}<input class="input" id="c-q" placeholder="Filter by name, set or number" value="${esc(q)}"></div>
     <div class="row wrap" style="margin:10px 0">
@@ -27,6 +28,7 @@ export function render(el) {
     <div class="row wrap"><button class="btn sm" id="c-csv">Export CSV</button><span class="small muted">Full backup and restore are under Account.</span></div>`;
 
   root.querySelector('#c-add').onclick = () => openSearch();
+  root.querySelector('#c-import').onclick = () => openImport();
   root.querySelector('#c-q').addEventListener('input', debounce(e => { q = e.target.value; draw(); }, 150));
   root.querySelector('#c-game').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.game = b.dataset.g; save(); render(root); };
   root.querySelector('#c-view').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.view = b.dataset.v; save(); render(root); };
@@ -62,7 +64,8 @@ function draw() {
   root.querySelector('#c-binders').innerHTML = bs.length ? bs.map(b => `<button class="chip ${b === binder ? 'on' : ''}" data-b="${esc(b)}">${esc(b)}</button>`).join('') : '';
   const out = root.querySelector('#c-out');
   if (!items().length) {
-    out.innerHTML = `<div class="empty"><b>No cards yet</b>Scan a card or search to add your first one.<div class="row" style="justify-content:center;margin-top:12px"><a class="btn primary" href="#/scan">Scan</a></div></div>`;
+    out.innerHTML = `<div class="empty"><b>No cards yet</b>Scan a card, search for one, or bring your collection over from Collectr, TCGplayer, ManaBox or Moxfield.<div class="row" style="justify-content:center;margin-top:12px"><a class="btn primary" href="#/scan">Scan</a><button class="btn" id="c-import2">Import collection</button></div></div>`;
+    out.querySelector('#c-import2').onclick = () => openImport();
     return;
   }
   if (!list.length) { out.innerHTML = '<div class="empty"><b>Nothing matches</b>Try clearing the filters.</div>'; return; }

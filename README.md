@@ -96,3 +96,11 @@ worker/             Cloudflare Worker (news, EDHREC, imports, Limitless, daily p
 ## Data sources
 
 TCGdex (Pokémon cards; prices from TCGplayer and Cardmarket), Scryfall (MTG data and prices), EDHREC (popular Commander decks), Limitless TCG (Pokémon meta), and news from PokeBeach, MTGGoldfish, EDHREC and Reddit. Toploader isn't affiliated with any of these services. Card names and images belong to their respective owners.
+
+## Importing a collection
+
+Binder → **Import** reads the CSV export from Collectr, the TCGplayer app, ManaBox, Moxfield,
+Archidekt, Deckbox, Dragon Shield or Delver Lens (other CSVs with a name column usually work too),
+or a pasted card list. Columns are detected automatically; each line is matched against Scryfall
+(by Scryfall ID, then set + number, then name) or TCGdex (name + number + set). You review
+matches, best guesses and misses before anything is added. Code: `js/importer.js`, `js/views/import.js`.

@@ -40,7 +40,14 @@ export function save() {
 }
 
 export function on(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-export function emit(what = 'change') { listeners.forEach(fn => fn(what)); }
+let quiet = 0;
+export function emit(what = 'change') { if (!quiet) listeners.forEach(fn => fn(what)); }
+
+// Run many writes (e.g. a 2,000-card import) with one re-render and one sync at the end.
+export function batch(fn) {
+  quiet++;
+  try { return fn(); } finally { quiet--; if (!quiet) { save(); emit(); schedulePush(); } }
+}
 
 /* ---------- records ---------- */
 
