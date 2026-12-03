@@ -1,0 +1,17 @@
+name = "toploader-feeds"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+# Daily price snapshot at 09:17 UTC (about 4:17am Eastern).
+[triggers]
+crons = ["17 9 * * *"]
+
+[vars]
+# Lock the API to your site once it's live, e.g. "https://yourname.github.io"
+ALLOWED_ORIGIN = "*"
+
+# Secrets (set with `npx wrangler secret put NAME`, or in the dashboard → Settings → Variables):
+#   SUPABASE_URL          your Supabase project URL
+#   SUPABASE_SERVICE_KEY  Supabase service_role key (keep secret — never put it in the website)
+#   POKEMON_TCG_API_KEY   optional
+#   ADMIN_KEY             optional, lets you trigger /snapshot?key=... manually

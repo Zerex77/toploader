@@ -1,0 +1,108 @@
+// Scryfall API (https://scryfall.com/docs/api) — MTG card data and TCGplayer-based USD prices.
+const BASE = 'https://api.scryfall.com';
+
+// Scryfall asks for ≤10 requests/second.
+let last = 0;
+async function throttle() {
+  const wait = Math.max(0, last + 110 - Date.now());
+  last = Date.now() + wait;
+  if (wait) await new Promise(r => setTimeout(r, wait));
+}
+
+async function get(path) {
+  await throttle();
+  const res = await fetch(BASE + path, { headers: { Accept: 'application/json' } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Scryfall ${res.status}`);
+  return res.json();
+}
+
+async function post(path, body) {
+  await throttle();
+  const res = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`Scryfall ${res.status}`);
+  return res.json();
+}
+
+export const MTG_FINISH_LABEL = { nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched foil' };
+
+// Search all printings of a card. Accepts plain names or Scryfall syntax (e.g. "e:mkm t:legend").
+export async function searchMtg(text, { set, number } = {}) {
+  let q = text.trim();
+  if (!q && !set) return [];
+  const looksLikeSyntax = /[:<>=]/.test(q);
+  if (!looksLikeSyntax && q) q = `"${q.replace(/"/g, '')}"`;
+  if (set) q += ` e:${set}`;
+  if (number) q += ` cn:${number}`;
+  const data = await get(`/cards/search?q=${encodeURIComponent(q + ' game:paper')}&unique=prints&order=released&dir=desc`);
+  if (data?.data?.length) return data.data.slice(0, 60).map(normMtg);
+  // Fall back to a fuzzy name match (handles typos / OCR noise), then list its printings.
+  if (!looksLikeSyntax && text.trim()) {
+    const named = await get(`/cards/named?fuzzy=${encodeURIComponent(text.trim())}`);
+    if (named?.prints_search_uri) {
+      const prints = await fetch(named.prints_search_uri).then(r => r.json()).catch(() => null);
+      if (prints?.data) return prints.data.filter(c => c.games?.includes('paper')).slice(0, 60).map(normMtg);
+      return [normMtg(named)];
+    }
+  }
+  return [];
+}
+
+export async function mtgFuzzy(name) {
+  const c = await get(`/cards/named?fuzzy=${encodeURIComponent(name)}`);
+  return c ? normMtg(c) : null;
+}
+
+export async function mtgBySetNumber(set, number) {
+  const c = await get(`/cards/${encodeURIComponent(set.toLowerCase())}/${encodeURIComponent(number)}`);
+  return c ? normMtg(c) : null;
+}
+
+// identifiers: [{id}] or [{name}] or [{set, collector_number}] — max 75 per call.
+export async function mtgCollection(identifiers) {
+  const found = [], missing = [];
+  for (let i = 0; i < identifiers.length; i += 75) {
+    const res = await post('/cards/collection', { identifiers: identifiers.slice(i, i + 75) });
+    found.push(...(res.data || []).map(normMtg));
+    missing.push(...(res.not_found || []));
+  }
+  return { found, missing };
+}
+
+export async function mtgAutocomplete(q) {
+  if (q.length < 2) return [];
+  const r = await get(`/cards/autocomplete?q=${encodeURIComponent(q)}`);
+  return r?.data || [];
+}
+
+export async function mtgSets() {
+  const r = await get('/sets');
+  return r?.data || [];
+}
+
+export function normMtg(c) {
+  const p = c.prices || {};
+  const variants = [];
+  if (c.finishes?.includes('nonfoil') || p.usd) variants.push({ finish: 'nonfoil', label: 'Non-foil', market: num(p.usd) });
+  if (c.finishes?.includes('foil') || p.usd_foil) variants.push({ finish: 'foil', label: 'Foil', market: num(p.usd_foil) });
+  if (c.finishes?.includes('etched') || p.usd_etched) variants.push({ finish: 'etched', label: 'Etched foil', market: num(p.usd_etched) });
+  const img = c.image_uris || c.card_faces?.[0]?.image_uris || {};
+  const pu = c.purchase_uris || {};
+  return {
+    key: 'mtg:' + c.id, game: 'mtg', id: c.id, oracleId: c.oracle_id, name: c.name,
+    set: c.set_name, setCode: (c.set || '').toUpperCase(), number: c.collector_number, rarity: c.rarity,
+    released: c.released_at, type: c.type_line, colors: c.color_identity, cmc: c.cmc,
+    image: img.normal || img.small, imageLarge: img.large || img.normal,
+    legalCommander: c.legalities?.commander === 'legal', isCommander: /Legendary.*Creature|can be your commander/i.test((c.type_line || '') + ' ' + (c.oracle_text || '')),
+    variants, trend: null,
+    buy: [
+      pu.tcgplayer && { name: 'TCGplayer', url: pu.tcgplayer },
+      { name: 'Card Kingdom', url: `https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D=${encodeURIComponent(c.name)}` },
+      pu.cardmarket && { name: 'Cardmarket', url: pu.cardmarket },
+      { name: 'Scryfall', url: c.scryfall_uri },
+    ].filter(Boolean),
+    priceUpdated: null,
+  };
+}
+
+const num = v => (v == null ? null : Number(v));

@@ -1,0 +1,119 @@
+// Decklist parsing, ownership checks and cost-to-complete pricing.
+import { items } from './store.js';
+import { mtgCollection } from './api/mtg.js';
+import { searchPokemon } from './api/pokemon.js';
+
+const SECTION = /^(commander|commanders|companion|deck|main|mainboard|sideboard|maybeboard|tokens?|pok[eé]mon|trainers?|energy|considering)\s*(\(\d+\))?:?\s*(\d+)?$/i;
+
+// Accepts MTG (Moxfield/Archidekt/MTGO/Arena) and Pokémon Live (PTCGL) text exports.
+export function parseDecklist(text, game = 'mtg') {
+  const cards = [];
+  let board = 'main';
+  for (let raw of text.split(/\r?\n/)) {
+    let line = raw.trim();
+    if (!line || line.startsWith('//') || line.startsWith('#')) {
+      if (/commander/i.test(line)) board = 'commander';
+      continue;
+    }
+    const sec = line.match(SECTION);
+    if (sec) {
+      const s = sec[1].toLowerCase();
+      board = s.startsWith('commander') ? 'commander' : /side|maybe|consider|token/.test(s) ? 'side' : 'main';
+      continue;
+    }
+    line = line.replace(/\s+\*[A-Z]+\*$/, '').replace(/\s+\[[^\]]*\]$/, '').replace(/\s+#\S+$/g, '');
+    let m;
+    if (game === 'pokemon' && (m = line.match(/^(\d+)\s+(.+?)\s+([A-Z][A-Z0-9]{1,4}(?:-[A-Z]{2})?)\s+([A-Z]{0,3}\d{1,3}[a-z]?)$/))) {
+      cards.push({ qty: +m[1], name: m[2].trim(), set: m[3], number: m[4], board });
+    } else if ((m = line.match(/^(\d+)\s*x?\s+(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([\w-]+))?)?$/))) {
+      cards.push({ qty: +m[1], name: m[2].trim(), set: m[3]?.toUpperCase(), number: m[4], board });
+    } else if (/^[A-Za-z]/.test(line)) {
+      cards.push({ qty: 1, name: line, board });
+    }
+  }
+  // Merge duplicates in the same board.
+  const merged = new Map();
+  for (const c of cards) {
+    const k = c.board + '|' + c.name.toLowerCase();
+    if (merged.has(k)) merged.get(k).qty += c.qty; else merged.set(k, { ...c });
+  }
+  return [...merged.values()];
+}
+
+const norm = s => s.toLowerCase().split(' // ')[0].replace(/[’']/g, "'").trim();
+const BASICS = /^(snow-covered )?(plains|island|swamp|mountain|forest|wastes)$|^basic .* energy$|^(grass|fire|water|lightning|psychic|fighting|darkness|metal|fairy) energy$/i;
+export const isBasic = name => BASICS.test(name.trim());
+
+// How many of each card name the user owns (per game).
+export function ownedIndex(game) {
+  const idx = new Map();
+  for (const i of items()) {
+    if (i.game !== game) continue;
+    const k = norm(i.name);
+    idx.set(k, (idx.get(k) || 0) + (i.qty || 1));
+  }
+  return idx;
+}
+
+export function coverage(deck) {
+  const own = ownedIndex(deck.game);
+  const lines = deck.cards.filter(c => c.board !== 'side').map(c => {
+    const have = isBasic(c.name) ? c.qty : Math.min(c.qty, own.get(norm(c.name)) || 0);
+    const info = deck.priced?.[norm(c.name)] || null;
+    const unit = info?.price ?? null;
+    return { ...c, have, missing: c.qty - have, unit, info };
+  });
+  const total = lines.reduce((s, l) => s + l.qty, 0);
+  const have = lines.reduce((s, l) => s + l.have, 0);
+  const missingCost = lines.reduce((s, l) => s + (l.missing > 0 && l.unit != null ? l.unit * l.missing : 0), 0);
+  const fullCost = lines.reduce((s, l) => s + (l.unit != null ? l.unit * l.qty : 0), 0);
+  const unpriced = lines.filter(l => l.missing > 0 && l.unit == null && !isBasic(l.name)).length;
+  return { lines, total, have, pct: total ? have / total : 0, missingCost, fullCost, unpriced };
+}
+
+// Price every unique card name. Returns {normName: {price, image, key, name}}.
+export async function priceDeck(deck, onProgress) {
+  const names = [...new Map(deck.cards.filter(c => !isBasic(c.name)).map(c => [norm(c.name), c])).values()];
+  const out = {};
+  if (deck.game === 'mtg') {
+    const ids = names.map(c => (c.set && c.number ? { set: c.set.toLowerCase(), collector_number: c.number } : { name: c.name.split(' // ')[0] }));
+    const { found } = await mtgCollection(ids);
+    for (const card of found) {
+      const price = Math.min(...card.variants.map(v => v.market).filter(v => v != null));
+      out[norm(card.name)] = { name: card.name, price: isFinite(price) ? price : null, image: card.image, key: card.key, buy: card.buy?.[0]?.url };
+    }
+    // Retry by name for any set/number lookups that missed.
+    const missed = names.filter(c => !out[norm(c.name)]);
+    if (missed.length) {
+      const { found: again } = await mtgCollection(missed.map(c => ({ name: c.name.split(' // ')[0] })));
+      for (const card of again) {
+        const price = Math.min(...card.variants.map(v => v.market).filter(v => v != null));
+        out[norm(card.name)] = { name: card.name, price: isFinite(price) ? price : null, image: card.image, key: card.key, buy: card.buy?.[0]?.url };
+      }
+    }
+  } else {
+    let n = 0;
+    for (const c of names) {
+      const res = await searchPokemon(c.name, { number: c.number }).catch(() => []);
+      const pool = res.length ? res : await searchPokemon(c.name).catch(() => []);
+      // Cheapest printing with a price.
+      let best = null;
+      for (const card of pool) {
+        if (norm(card.name) !== norm(c.name)) continue;
+        for (const v of card.variants) if (v.market != null && (!best || v.market < best.price)) best = { name: card.name, price: v.market, image: card.image, key: card.key, buy: card.buy?.[0]?.url };
+      }
+      if (best) out[norm(c.name)] = best;
+      onProgress?.(++n, names.length);
+    }
+  }
+  return out;
+}
+
+export function tcgplayerMassEntry(lines, game) {
+  const list = lines.map(l => `${l.missing ?? l.qty} ${l.name.split(' // ')[0]}`).join('||');
+  return `https://www.tcgplayer.com/massentry?productline=${game === 'pokemon' ? 'Pokemon' : 'Magic'}&c=${encodeURIComponent(list)}`;
+}
+
+export function toText(lines) {
+  return lines.map(l => `${l.missing ?? l.qty} ${l.name}`).join('\n');
+}

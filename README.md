@@ -1,0 +1,105 @@
+# Toploader — Card Collector
+
+A web app for Pokémon and Magic: The Gathering collectors. It runs on phones, tablets and computers, and you can install it to your home screen.
+
+- **Collection:** binders, conditions, grades, cost basis, CSV export and backups.
+- **Camera scanning:** reads the card name and number, then finds the exact printing. Rapid add mode is for working through a stack.
+- **Live values:** TCGplayer market prices from the Pokémon TCG API and Scryfall, plus Cardmarket 7-day and 30-day trends for Pokémon.
+- **Price history:** a daily record for every card and for your total portfolio value, plus a list of movers.
+- **Deck builder:** paste a list, or import a Moxfield or Archidekt link. Load EDHREC's popular Commander decks. It shows what you own and what's missing, the cost to complete the deck, and a one-tap TCGplayer cart.
+- **News and releases:** a set release calendar for both games, a merged news feed, and the Pokémon meta from Limitless.
+- **Accounts:** sync your collection across all your devices (Supabase).
+
+It's plain HTML, CSS and JavaScript with no build step. Your collection is saved in the browser first, then synced to the cloud when you're signed in.
+
+---
+
+## 1. Put it online (GitHub Pages, free)
+
+1. Create a new GitHub repo (for example `toploader`) and upload everything in this folder **except** `worker/` and `supabase/`. Uploading those two folders as well does no harm.
+2. In the repo, go to **Settings → Pages**. Set Source to *Deploy from a branch*, choose `main`, and set the folder to `/ (root)`.
+3. Open `https://<your-username>.github.io/toploader/` on your phone. In Safari tap **Share → Add to Home Screen**. In Chrome tap **⋮ → Install app**.
+
+The camera only works over **https**, and GitHub Pages provides https. With no further setup, the app runs in *local mode*: it saves on that device only.
+
+## 2. Accounts & sync (Supabase, free)
+
+1. Create a project at https://supabase.com.
+2. Go to **SQL Editor → New query**, paste in all of `supabase/schema.sql`, and click **Run**.
+3. Go to **Authentication → URL Configuration** and set **Site URL** to your GitHub Pages URL.
+4. Go to **Project Settings → API** and copy the **Project URL** and the **anon public** key into `js/config.js`:
+   ```js
+   SUPABASE_URL: 'https://xxxx.supabase.co',
+   SUPABASE_ANON_KEY: 'eyJ…',
+   ```
+5. Commit the change. In the app, tap the account icon and choose **Create account**. Sign in with the same account on every device.
+
+Cards you added before signing in are uploaded automatically the first time you sign in.
+
+## 3. Feeds server (Cloudflare Worker, free)
+
+The Worker powers the news feed, popular Commander decks, the Pokémon meta, imports from Moxfield and Archidekt links, and the daily price-history snapshot.
+
+**Dashboard method (no tools to install):**
+1. Go to https://dash.cloudflare.com, then **Workers & Pages → Create → Create Worker**. Name it `toploader-feeds` and click **Deploy**.
+2. Click **Edit code**, replace everything with the contents of `worker/worker.js`, and click **Deploy**.
+3. Go to **Settings → Variables and Secrets** and add these as **Secret**s:
+   - `SUPABASE_URL`: your project URL
+   - `SUPABASE_SERVICE_KEY`: from Supabase **Project Settings → API → service_role**. Keep this key private. It goes in the Worker only, never in the website.
+4. Go to **Settings → Triggers → Cron Triggers** and add `17 9 * * *`. That runs the price snapshot once a day.
+5. Copy the Worker URL (`https://toploader-feeds.<you>.workers.dev`) into `WORKER_URL` in `js/config.js` and commit.
+
+To check it's working, open `<worker-url>/news` in a browser. You should see JSON.
+
+**Command-line method:** `cd worker && npx wrangler deploy`, then run `npx wrangler secret put SUPABASE_URL` and `npx wrangler secret put SUPABASE_SERVICE_KEY`.
+
+Once the site is live, you can lock the Worker to it by setting the variable `ALLOWED_ORIGIN = "https://<you>.github.io"`.
+
+## 4. Optional
+
+- **Pokémon TCG API key:** a free key from https://dev.pokemontcg.io raises the rate limits. Put it in `POKEMON_TCG_API_KEY` in `config.js`, and add it to the Worker too.
+- **Updates:** after you change files, bump `VERSION` in `sw.js` so installed copies pick up the new version.
+
+---
+
+## How values work
+
+- **Raw cards** are priced at the TCGplayer market price for the finish you own (Normal, Holo, Reverse Holo, Foil and so on). Pokémon prices come from pokemontcg.io and MTG prices from Scryfall. Both update about once a day.
+- **Graded slabs** aren't covered by these price sources. Set **My value** on the card, using recent sold listings (the card page links to eBay sold listings and PriceCharting).
+- **Trends:** Pokémon cards also show Cardmarket's 7-day and 30-day averages straight away. For both games, Toploader records a daily price, so charts and movers fill in over time.
+- **Deck costs** use the cheapest finish of a common printing. Basic lands and basic energy count as owned.
+
+## Scanning tips
+
+- Fill the frame with the card and tilt it slightly to avoid glare on the name and number.
+- Toggle **Pokémon / MTG** before scanning.
+- For Pokémon, the number at the bottom (e.g. `199/165`) is what pins down the exact printing.
+- For MTG, the set code and collector number at the bottom-left do the same job.
+- If no match is found, use the **Search** button. If the match is wrong, pick the right one from the list.
+- Text recognition runs on your device (Tesseract.js). Expect the first scan to take a few seconds while it loads.
+
+## Turning it into an iOS app later
+
+The app is built as a single-page web app, so it can be wrapped with **Capacitor** (https://capacitorjs.com) without a rewrite:
+`npm i @capacitor/core @capacitor/cli @capacitor/ios`, then `npx cap init Toploader com.yourname.toploader --web-dir .`, then `npx cap add ios`, then `npx cap open ios`.
+You'll need a Mac with Xcode and an Apple Developer account ($99/yr) to publish. Add an `NSCameraUsageDescription` to `Info.plist` for the scanner.
+
+## Project layout
+
+```
+index.html, css/app.css, manifest.webmanifest, sw.js, icons/
+js/config.js        ← your keys go here
+js/app.js           router + startup
+js/store.js         local data + cloud sync + portfolio math
+js/supa.js          Supabase auth client
+js/scanner.js       camera crop + OCR + card matching
+js/decklist.js      decklist parsing, ownership, deck pricing
+js/api/             pokemon.js (pokemontcg.io), mtg.js (Scryfall), cards.js, feeds.js (Worker)
+js/views/           home, collection, card, scan, add, decks, deck, news, account
+supabase/schema.sql database tables + security rules
+worker/             Cloudflare Worker (news, EDHREC, imports, Limitless, daily prices)
+```
+
+## Data sources
+
+Pokémon TCG API (pokemontcg.io; prices from TCGplayer and Cardmarket), Scryfall (MTG data and prices), EDHREC (popular Commander decks), Limitless TCG (Pokémon meta), and news from PokeBeach, MTGGoldfish, EDHREC and Reddit. Toploader isn't affiliated with any of these services. Card names and images belong to their respective owners.
