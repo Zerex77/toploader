@@ -13,25 +13,36 @@ const autoOn = () => state.settings.autoScan !== false;
 export async function render(el) {
   root = el;
   game = state.settings.scanGame || 'pokemon';
+  document.body.classList.add('scanning');
   root.innerHTML = `
-    <div class="row"><h1>Scan</h1><span class="spacer"></span>
-      <div class="seg" id="sc-game"><button data-g="pokemon" class="${game === 'pokemon' ? 'on' : ''}">Pokémon</button><button data-g="mtg" class="${game === 'mtg' ? 'on' : ''}">MTG</button></div></div>
-    <p class="sub">Fill the frame with the card. Keep the name and number sharp and free of glare.</p>
-    <div class="scanner" id="sc-box">
-      <video id="sc-video" playsinline muted autoplay></video>
-      <div class="frame" id="sc-frame"></div>
-      <div class="status hidden" id="sc-status"></div>
-      <div class="hint" id="sc-hint">Starting camera…</div>
-    </div>
-    <button class="shutter" id="sc-shoot" aria-label="Scan card now" disabled></button>
-    <div class="row wrap" style="justify-content:center;margin-top:12px">
-      <label class="btn sm"><input type="checkbox" id="sc-auto" ${autoOn() ? 'checked' : ''}> Auto-scan</label>
-      <label class="btn sm"><input type="checkbox" id="sc-rapid" ${state.settings.rapid ? 'checked' : ''}> Rapid add</label>
-      <label class="btn sm"><input type="file" accept="image/*" capture="environment" id="sc-file" hidden>Use a photo</label>
-      <button class="btn sm" id="sc-search">Search by name</button>
-    </div>
-    <p class="small muted" style="text-align:center">Auto-scan reads a card as soon as it's steady in the frame, then opens it. Rapid add instead puts each confident match straight into your collection (NM, ×1) and keeps scanning.</p>
-    <div id="sc-out"></div>`;
+    <div class="scan-wrap">
+      <div class="scanner" id="sc-box">
+        <video id="sc-video" playsinline muted autoplay></video>
+        <div class="frame" id="sc-frame">
+          <svg class="corners" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="holo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3FF0D6"/><stop offset=".55" stop-color="#8B7CFF"/><stop offset="1" stop-color="#FF5FCB"/></linearGradient></defs>
+            <path d="M0 14V0h14M86 0h14v14M100 86v14H86M14 100H0V86" fill="none" stroke-width="3" vector-effect="non-scaling-stroke"/>
+          </svg>
+          <div class="beam" id="sc-beam"></div>
+        </div>
+      </div>
+      <div class="scan-top">
+        <a class="icon-btn" href="#/home" aria-label="Close scanner"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
+        <div class="seg glass" id="sc-game"><button data-g="pokemon" class="${game === 'pokemon' ? 'on' : ''}">Pokémon</button><button data-g="mtg" class="${game === 'mtg' ? 'on' : ''}">MTG</button></div>
+        <label class="icon-btn" aria-label="Scan from a photo"><input type="file" accept="image/*" id="sc-file" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><circle cx="12" cy="12" r="3.5"/></svg></label>
+      </div>
+      <div class="scan-status glass" id="sc-hint" role="status">Starting camera…</div>
+      <button class="shutter" id="sc-shoot" aria-label="Scan card now" disabled></button>
+      <div class="scan-dock">
+        <div id="sc-out"></div>
+        <div class="scan-opts glass">
+          <label class="${autoOn() ? 'on' : ''}" id="sc-auto-l"><input type="checkbox" id="sc-auto" ${autoOn() ? 'checked' : ''}> AUTO</label>
+          <label class="${state.settings.rapid ? 'on' : ''}" id="sc-rapid-l"><input type="checkbox" id="sc-rapid" ${state.settings.rapid ? 'checked' : ''}> RAPID</label>
+          <button id="sc-search" type="button">SEARCH</button>
+          <a href="#/collection" style="display:flex;align-items:center;justify-content:center;color:inherit">BINDER</a>
+        </div>
+      </div>
+    </div>`;
 
   root.querySelector('#sc-game').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -39,8 +50,8 @@ export async function render(el) {
     root.querySelectorAll('#sc-game button').forEach(x => x.classList.toggle('on', x === b));
     lastTried = null;
   };
-  root.querySelector('#sc-auto').onchange = e => { state.settings.autoScan = e.target.checked; save(); resume(); hint(); };
-  root.querySelector('#sc-rapid').onchange = e => { state.settings.rapid = e.target.checked; save(); };
+  root.querySelector('#sc-auto').onchange = e => { state.settings.autoScan = e.target.checked; save(); root.querySelector('#sc-auto-l').classList.toggle('on', e.target.checked); resume(); hint(); };
+  root.querySelector('#sc-rapid').onchange = e => { state.settings.rapid = e.target.checked; save(); root.querySelector('#sc-rapid-l').classList.toggle('on', e.target.checked); };
   root.querySelector('#sc-shoot').onclick = () => shoot();
   root.querySelector('#sc-file').onchange = async e => { const f = e.target.files[0]; if (f) analyze(await cropFromFile(f), { manual: true }); e.target.value = ''; };
   root.querySelector('#sc-search').onclick = () => openSearch({ game });
@@ -53,12 +64,14 @@ export async function render(el) {
   startCamera();
 }
 
-export function leave() { stopCamera(); }
+export function leave() { stopCamera(); document.body.classList.remove('scanning'); }
 
-function hint(text) {
+function hint(text, lock = false) {
   const h = root?.querySelector('#sc-hint');
   if (!h) return;
-  h.textContent = text || (autoOn() ? 'Hold a card steady in the frame' : 'Line the card up with the frame, then tap the button');
+  const t = text || (autoOn() ? 'HOLD A CARD IN THE FRAME' : 'LINE UP THE CARD, THEN TAP');
+  h.innerHTML = `<i></i>${t.toUpperCase().replace(/&/g, '&amp;').replace(/</g, '&lt;')}`;
+  h.classList.toggle('lock', lock);
 }
 
 async function startCamera() {
@@ -82,14 +95,16 @@ function stopCamera() {
   stream = null;
 }
 
-function setStatus(text) {
-  const s = root.querySelector('#sc-status');
-  if (!s) return;
-  s.textContent = text || '';
-  s.classList.toggle('hidden', !text);
-}
+function setStatus(text) { if (text) hint(text, true); }
 
-function frameColor(c) { const f = root.querySelector('#sc-frame'); if (f) f.style.borderColor = c || ''; }
+// Frame look: '' idle, gold = settling, green = captured, red = missed.
+function frameColor(c) {
+  const f = root?.querySelector('#sc-frame');
+  if (!f) return;
+  f.classList.toggle('locked', c === '#3ecf8e');
+  const beam = root.querySelector('#sc-beam');
+  if (beam) beam.style.display = c === '#3ecf8e' ? 'none' : '';
+}
 
 function resume() { paused = false; prevGray = null; stable = 0; }
 
@@ -124,12 +139,11 @@ async function analyze(cardCanvas, { manual }) {
   busy = true;
   root.querySelector('#sc-shoot').disabled = true;
   const out = root.querySelector('#sc-out');
-  if (manual) out.innerHTML = '<div class="skeleton" style="margin-top:14px"></div>';
+  if (manual) out.innerHTML = '<div class="result-card"><div class="skeleton"></div></div>';
   try {
     // The picture is captured: the phone can move while we identify it.
     navigator.vibrate?.(25);
-    setStatus('Got it ✓ Identifying…');
-    hint('You can move your phone');
+    hint('Locked · move anytime', true);
     const r = await recognize(cardCanvas, game);
     if (!root.isConnected) return;
     results = r.candidates;
@@ -139,12 +153,12 @@ async function analyze(cardCanvas, { manual }) {
     if (!results.length) {
       if (manual) {
         const shot = cardCanvas.toDataURL('image/jpeg', 0.6);
-        out.innerHTML = `<h2>No match found</h2>
+        out.innerHTML = `<div class="result-card"><h2>No match found</h2>
           <div class="row" style="align-items:flex-start;gap:12px">
             <img src="${shot}" alt="What the camera captured" style="width:96px;border-radius:8px;border:1px solid var(--line)">
             <p class="small muted" style="margin:0">Read: “${esc(readLine)}”.<br>This is what the camera captured. The card should fill the picture, with the name along the top edge and the number along the bottom. Try again with less glare, or search by name.</p>
           </div>
-          <button class="btn block" id="sc-manual" style="margin-top:10px">Search “${esc(r.read.name || '')}”</button>`;
+          <button class="btn block" id="sc-manual" style="margin-top:10px">Search “${esc(r.read.name || '')}”</button></div>`;
         out.querySelector('#sc-manual').onclick = () => openSearch({ game, initial: r.read.name || '' });
       } else {
         hint(`Couldn't read it (saw “${readLine}”). Tilt to cut glare.`);
@@ -159,21 +173,21 @@ async function analyze(cardCanvas, { manual }) {
     } else if (state.settings.rapid && r.confident) {
       pick(results[0]);
       navigator.vibrate?.([20, 40, 20]);
-      out.innerHTML = `<h2>Added <small>read “${esc(readLine)}”</small></h2>${resultRow(results[0])}
+      clearTimeout(analyze._t); analyze._t = setTimeout(() => { if (!paused && root.isConnected) root.querySelector('#sc-out').innerHTML = ''; }, 6000);
+      out.innerHTML = `<div class="result-card"><h2>Added <small>${esc(readLine)}</small></h2>${resultRow(results[0])}
         ${results.length > 1 ? `<p class="small muted">Wrong one? Tap the right card below to add it instead (remove the wrong copy from its card page).</p>
-        <div class="list">${results.slice(1, 6).map(resultRow).join('')}</div>` : ''}`;
+        <div class="list">${results.slice(1, 6).map(resultRow).join('')}</div>` : ''}</div>`;
     } else {
       paused = true;
       navigator.vibrate?.(30);
-      out.innerHTML = `<h2>Which one is it? <small>best match first</small></h2><div class="list">${results.map(resultRow).join('')}</div>
-        <button class="btn block" id="sc-next" style="margin-top:10px">None of these — scan again</button>`;
-      out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      out.innerHTML = `<div class="result-card"><h2>Which one? <small>best match first</small></h2><div class="list">${results.map(resultRow).join('')}</div>
+        <button class="btn block" id="sc-next" style="margin-top:10px">None of these · scan again</button></div>`;
     }
   } catch (e) {
-    if (manual) out.innerHTML = `<div class="empty"><b>Scan failed</b>${esc(e.message)}</div>`;
+    if (manual) out.innerHTML = `<div class="result-card"><div class="empty"><b>Scan failed</b>${esc(e.message)}</div></div>`;
     else hint('Scan failed: ' + e.message);
   } finally {
-    setStatus('');
+    if (root.isConnected && !paused) hint();
     busy = false;
     if (root.isConnected) root.querySelector('#sc-shoot').disabled = !stream;
     setTimeout(() => frameColor(''), 900);

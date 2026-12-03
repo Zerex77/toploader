@@ -4,7 +4,8 @@ import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, stat
 import { refreshPrices } from '../api/cards.js';
 import { openSearch } from './add.js';
 
-let root;
+let root, range = 30;
+const RANGES = [[7, '7D'], [30, '30D'], [90, '90D'], [365, '1Y'], [0, 'ALL']];
 
 export function render(el) { root = el; draw(); }
 export function refresh() { if (root?.isConnected) draw(); }
@@ -26,16 +27,19 @@ export function cardMove(item) {
 function draw() {
   const its = items();
   const p = portfolio();
-  const s = snaps();
-  const prevSnap = [...s].reverse().find(x => x.day < new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10)) || s[0];
-  const change = prevSnap && s.length > 1 ? p.total - prevSnap.total : null;
+  const all = snaps();
+  const since = range ? new Date(Date.now() - range * 864e5).toISOString().slice(0, 10) : '';
+  const s = all.filter(x => x.day >= since);
+  const prevSnap = s.length > 1 ? s[0] : null;
+  const change = prevSnap ? p.total - prevSnap.total : null;
+  const rangeLabel = RANGES.find(r => r[0] === range)[1];
 
   if (!its.length) {
     root.innerHTML = `
-      <h1>Welcome to Toploader</h1>
+      <div class="eyebrow">Welcome</div><h1>Your cards, priced live.</h1>
       <p class="sub">Your Pokémon and MTG collection, priced and tracked automatically.</p>
-      <div class="hero"><div class="label">Collection value</div><div class="big">$0.00</div>
-        <div class="muted">Add your first card to start tracking.</div></div>
+      <div class="hero"><div class="label">Portfolio value</div><div class="big">$0.00</div>
+        <div class="muted">Scan or add your first card to start tracking.</div></div>
       <div class="two" style="margin-top:14px">
         <a class="btn primary" href="#/scan">Scan a card</a>
         <button class="btn" id="h-add">Search & add</button>
@@ -59,17 +63,18 @@ function draw() {
 
   root.innerHTML = `
     <div class="hero">
-      <div class="row"><div class="label">Collection value</div><span class="spacer"></span>
-        <button class="btn sm" id="h-refresh">Refresh prices</button></div>
+      <div class="row"><div class="label">Portfolio value</div><span class="spacer"></span>
+        <button class="btn sm" id="h-refresh">Refresh</button></div>
       <div class="big">${money(p.total)}</div>
-      <div>${change != null ? deltaHtml(change, prevSnap.total) + ` <span class="small muted">since ${esc(prevSnap.day)}</span>` : '<span class="small muted">Change appears after a second day of tracking.</span>'}</div>
-      <div class="chart-wrap">${sparkline(s.map(x => ({ d: x.day, v: x.total })), { w: 600, h: 90 })}</div>
+      <div class="row wrap" style="gap:8px">${change != null ? deltaHtml(change, prevSnap.total) + ` <span class="small muted mono">${rangeLabel}</span>` : '<span class="small muted">Change shows after a second day of tracking.</span>'}</div>
+      <div class="chart-wrap">${sparkline(s.map(x => ({ d: x.day, v: x.total })), { w: 600, h: 150, holo: true })}</div>
+      <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="stats">
-        <div class="stat"><b>${p.count.toLocaleString()}</b><span>cards (${p.unique} unique)</span></div>
+        <div class="stat"><b>${p.count.toLocaleString()}</b><span>cards · ${p.unique} unique</span></div>
         <div class="stat"><b>${money(p.poke, { cents: false })}</b><span>Pokémon</span></div>
         <div class="stat"><b>${money(p.mtg, { cents: false })}</b><span>MTG</span></div>
       </div>
-      ${gain != null ? `<div class="small" style="margin-top:10px">Cost basis ${money(p.cost)} · ${deltaHtml(gain, p.cost)} overall</div>` : ''}
+      ${gain != null ? `<div class="small" style="margin-top:10px">Cost basis <span class="mono">${money(p.cost)}</span> · ${deltaHtml(gain, p.cost)} overall</div>` : ''}
       <div class="small muted" style="margin-top:8px">Prices updated ${state.meta.lastRefresh ? timeAgo(state.meta.lastRefresh) : 'when cards were added'}${p.priced < p.count ? ` · ${p.count - p.priced} cards have no market price` : ''}</div>
     </div>
 
@@ -79,6 +84,7 @@ function draw() {
     <h2>Recently added</h2>
     <div class="grid">${recent.map(i => tile(i, unitValue(i))).join('')}</div>`;
 
+  root.querySelector('#h-ranges').onclick = e => { const b = e.target.closest('button[data-r]'); if (b) { range = Number(b.dataset.r); draw(); } };
   root.querySelector('#h-refresh').onclick = async e => {
     const b = e.currentTarget;
     b.disabled = true;
@@ -86,7 +92,7 @@ function draw() {
       const n = await refreshPrices({ onProgress: (d, t) => { b.textContent = `Updating ${d}/${t}`; } });
       toast(`Updated prices for ${n} cards`);
     } catch (err) { toast('Price refresh failed: ' + err.message); }
-    b.disabled = false; b.textContent = 'Refresh prices';
+    b.disabled = false; b.textContent = 'Refresh';
   };
 }
 

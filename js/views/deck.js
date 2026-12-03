@@ -36,51 +36,52 @@ function draw() {
   const d = deck();
   const cv = coverage(d);
   const missing = cv.lines.filter(l => l.missing > 0 && !isBasic(l.name));
-  const shown = cv.lines.filter(l => filter === 'all' || (filter === 'missing' ? l.missing > 0 : l.missing === 0))
-    .sort((a, b) => (b.board === 'commander') - (a.board === 'commander') || (b.missing > 0) - (a.missing > 0) || (b.unit ?? 0) - (a.unit ?? 0));
+  const shown = cv.lines.filter(l => filter === 'all' || (filter === 'missing' ? l.missing > 0 && !isBasic(l.name) : l.have > 0))
+    .sort((a, b) => (b.missing > 0) - (a.missing > 0) || (b.unit ?? 0) - (a.unit ?? 0));
+  const cmd = cv.lines.filter(l => l.board === 'commander');
+  const rest = shown.filter(l => l.board !== 'commander');
+  const line = l => `<div class="deck-line">
+        ${l.info?.image ? `<img src="${esc(l.info.image)}" alt="" loading="lazy" style="width:34px;height:47px;object-fit:cover;border-radius:2px">` : '<span style="width:34px;height:47px;background:var(--panel-2);border-radius:2px;display:block"></span>'}
+        <span class="n">${l.info?.key ? `<a href="#/card/${encodeURIComponent(l.info.key)}">${esc(l.name)}</a>` : esc(l.name)}
+          <span class="own ${l.missing === 0 ? 'have' : l.have > 0 ? 'part' : 'miss'}">${isBasic(l.name) ? 'BASIC' : l.missing === 0 ? `OWNED ×${l.qty}` : l.have > 0 ? `OWN ${l.have}/${l.qty}` : 'MISSING'}${l.qty > 1 ? ` · ×${l.qty}` : ''}</span></span>
+        <span class="p">${l.unit != null ? money(l.unit) : '—'}</span>
+        <button class="x" data-rm="${esc(l.name)}" aria-label="Remove ${esc(l.name)}">✕</button>
+      </div>`;
+  const missCount = cv.lines.filter(l => l.missing > 0 && !isBasic(l.name)).reduce((n, l) => n + l.missing, 0);
   root.innerHTML = `
-    <a href="#/decks" class="small">‹ Decks</a>
-    <div class="row" style="margin-top:8px;align-items:flex-start">
-      ${d.image ? `<img src="${esc(d.image)}" alt="" style="width:84px;border-radius:8px">` : ''}
-      <div class="grow"><h1>${esc(d.name)}</h1>
-        <p class="sub">${d.game === 'pokemon' ? 'Pokémon' : 'MTG Commander'}${d.commander ? ' · ' + esc(d.commander) : ''}${d.source?.url ? ` · <a target="_blank" rel="noopener" href="${esc(d.source.url)}">source ↗</a>` : ''}</p></div>
-    </div>
-    <div class="hero">
-      <div class="row"><div class="label">You own</div><span class="spacer"></span><b>${cv.have} / ${cv.total} cards</b></div>
-      <div class="progress" style="margin:10px 0"><i style="width:${(cv.pct * 100).toFixed(1)}%"></i></div>
-      <div class="stats">
-        <div class="stat"><b>${(cv.pct * 100).toFixed(0)}%</b><span>complete</span></div>
-        <div class="stat"><b>${d.priced ? money(cv.missingCost) : '…'}</b><span>to finish${cv.unpriced ? ` (+${cv.unpriced} unpriced)` : ''}</span></div>
-        <div class="stat"><b>${d.priced ? money(cv.fullCost, { cents: false }) : '…'}</b><span>full deck value</span></div>
+    <div class="deck-hero" style="${d.image ? `background-image:url('${esc(d.image.replace(/'/g, '%27'))}')` : ''}">
+      <a class="icon-btn back" href="#/decks" aria-label="Back to decks"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
+      <div class="in">
+        <div class="eyebrow">${d.game === 'pokemon' ? 'Pokémon deck' : 'Commander'} · ${cv.total} cards</div>
+        <h1 style="margin-top:4px">${esc(d.name)}</h1>
+        ${d.source?.url ? `<a class="small" target="_blank" rel="noopener" href="${esc(d.source.url)}">Source ↗</a>` : ''}
       </div>
-      <div class="small muted" style="margin-top:8px">${d.pricedAt ? `Cheapest finish of a common printing, priced ${timeAgo(d.pricedAt)}. ` : ''}Basic lands and energy count as owned.</div>
     </div>
 
-    <h2>Buy what's missing <small>${missing.length} cards</small></h2>
-    <div class="row wrap">
-      <a class="btn primary sm ${missing.length ? '' : 'hidden'}" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(missing, d.game))}">TCGplayer cart ↗</a>
-      <button class="btn sm" id="k-copy" ${missing.length ? '' : 'disabled'}>Copy missing list</button>
-      ${d.game === 'mtg' ? '<a class="btn sm" target="_blank" rel="noopener" href="https://www.cardkingdom.com/builder">Card Kingdom (paste list) ↗</a>' : '<a class="btn sm" target="_blank" rel="noopener" href="https://www.cardmarket.com/en/Pokemon/Wants">Cardmarket wants ↗</a>'}
-      <button class="btn sm" id="k-price">${pricing ? 'Pricing…' : 'Re-price'}</button>
+    <div class="row" style="margin-top:14px"><span class="eyebrow">You own</span><span class="spacer"></span><b class="mono">${cv.have} / ${cv.total}</b></div>
+    <div class="progress" style="margin-top:8px"><i style="width:${(cv.pct * 100).toFixed(1)}%"></i></div>
+    <div class="stats">
+      <div class="stat"><b>${d.priced ? money(cv.missingCost) : '…'}</b><span>to finish${cv.unpriced ? ` · +${cv.unpriced} unpriced` : ''}</span></div>
+      <div class="stat"><b>${d.priced ? money(cv.fullCost, { cents: false }) : '…'}</b><span>deck value</span></div>
+      <div class="stat"><b>${missCount}</b><span>missing</span></div>
     </div>
+    <div class="small muted" style="margin-top:8px">${d.pricedAt ? `Cheapest finish of a common printing, priced ${timeAgo(d.pricedAt)}. ` : pricing ? 'Pricing cards… ' : ''}Basic lands and energy count as owned.</div>
 
-    <h2>Cards <span class="seg" id="k-filter">${['all', 'missing', 'owned'].map(f => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${f[0].toUpperCase() + f.slice(1)}</button>`).join('')}</span></h2>
-    <div class="panel" style="padding:4px 10px">
-      ${shown.map(l => `<div class="deck-line">
-        <span class="dot ${l.missing === 0 ? 'have' : l.have > 0 ? 'part' : 'miss'}" title="${l.have}/${l.qty} owned"></span>
-        <span class="q">${l.qty}</span>
-        <span class="n">${l.info?.key ? `<a href="#/card/${encodeURIComponent(l.info.key)}">${esc(l.name)}</a>` : esc(l.name)}${l.board === 'commander' ? ' <span class="chip">CMDR</span>' : ''}</span>
-        <span class="p">${l.unit != null ? money(l.unit) : isBasic(l.name) ? '<span class="muted">basic</span>' : '<span class="muted">—</span>'}</span>
-        <button class="btn sm" data-rm="${esc(l.name)}" aria-label="Remove ${esc(l.name)}">✕</button>
-      </div>`).join('') || '<p class="muted small" style="padding:10px">Nothing here.</p>'}
-    </div>
-    <div class="row wrap" style="margin-top:12px">
+    <div class="tabs" id="k-filter">${[['all', 'All'], ['missing', `Missing ${missCount}`], ['owned', `Owned ${cv.have}`]].map(([f, l]) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${cmd.length && filter !== 'missing' || cmd.some(l => l.missing) ? `<div class="section-head"><span>Commander</span></div>${cmd.map(line).join('')}` : ''}
+    <div class="section-head"><span>${filter === 'missing' ? 'Missing cards' : filter === 'owned' ? 'Owned cards' : 'Cards'} · ${rest.reduce((n, l) => n + l.qty, 0)}</span><span>${money(rest.reduce((t, l) => t + (l.unit ?? 0) * l.qty, 0), { cents: false })}</span></div>
+    ${rest.map(line).join('') || '<p class="muted small" style="padding:10px 0">Nothing here.</p>'}
+
+    <div class="row wrap" style="margin-top:16px">
       <button class="btn sm" id="k-add">+ Add card</button>
+      <button class="btn sm" id="k-copy" ${missing.length ? '' : 'disabled'}>Copy missing</button>
       <button class="btn sm" id="k-export">Copy full list</button>
+      ${d.game === 'mtg' ? '<a class="btn sm" target="_blank" rel="noopener" href="https://www.cardkingdom.com/builder">Card Kingdom ↗</a>' : ''}
+      <button class="btn sm" id="k-price">${pricing ? 'Pricing…' : 'Re-price'}</button>
       <button class="btn sm" id="k-rename">Rename</button>
-      <span class="spacer"></span>
-      <button class="btn sm danger" id="k-del">Delete deck</button>
-    </div>`;
+      <button class="btn sm danger" id="k-del">Delete</button>
+    </div>
+    ${missing.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(missing, d.game))}">BUY ${missCount} MISSING${d.priced ? ' · ' + money(cv.missingCost) : ''} ↗</a></div>` : ''}`;
 
   root.querySelector('#k-filter').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; draw(); } };
   root.querySelector('#k-price').onclick = runPricing;
