@@ -66,7 +66,12 @@ async function boot() {
   if (needsRefresh() && Object.keys(state.records).length) {
     refreshPrices().then(n => n && toast(`Prices updated for ${n} cards`)).catch(() => {});
   }
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => reg.update()).catch(() => {});
+    // When a new version takes over, reload once so the new code runs.
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  }
 }
 
 boot();

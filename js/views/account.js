@@ -2,6 +2,7 @@
 import { esc, modal, toast, timeAgo } from '../ui.js';
 import { supaEnabled, signIn, signUp, signOut, sendReset } from '../supa.js';
 import { sync, push, pull, startSync, exportJSON, importJSON, state } from '../store.js';
+import { APP_VERSION } from '../config.js';
 
 export function openAccount() {
   const m = modal('<div id="acct"></div>');
@@ -12,7 +13,7 @@ function backupHtml() {
   return `<h3 style="margin-top:22px">Backup</h3>
     <div class="row wrap"><button class="btn sm" id="a-export">Download backup</button>
     <label class="btn sm"><input type="file" accept="application/json" id="a-import" hidden>Restore from backup</label></div>
-    <p class="small muted">Prices last refreshed ${state.meta.lastRefresh ? timeAgo(state.meta.lastRefresh) : 'never'}.</p>`;
+    <p class="small muted">Prices last refreshed ${state.meta.lastRefresh ? timeAgo(state.meta.lastRefresh) : 'never'}. · Toploader v${APP_VERSION}</p>`;
 }
 
 function wireBackup(el) {

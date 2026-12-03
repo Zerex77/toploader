@@ -1,5 +1,5 @@
 // Offline shell cache. Bump VERSION after deploying changes so phones pick them up.
-const VERSION = 'toploader-v4';
+const VERSION = 'toploader-v5';
 const SHELL = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   'js/app.js', 'js/config.js', 'js/ui.js', 'js/store.js', 'js/supa.js', 'js/scanner.js', 'js/decklist.js',
   'js/api/cards.js', 'js/api/pokemon.js', 'js/api/mtg.js', 'js/api/feeds.js',
@@ -16,7 +16,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(res => {
+  // cache: 'no-cache' revalidates with GitHub every time, so new deploys show up immediately.
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(res => {
     const copy = res.clone();
     caches.open(VERSION).then(c => c.put(e.request, copy));
     return res;
