@@ -3,7 +3,7 @@
 //   kind 'item' → a card in the collection
 //   kind 'deck' → a saved deck
 //   kind 'snap' → a daily portfolio value snapshot (id = snap-YYYY-MM-DD)
-// Records sync to the `user_records` table. Card data/prices are a local cache.
+// Records sync to the `toploader_records` table. Card data/prices are a local cache.
 import { getClient, getUser } from './supa.js';
 import { uid, today } from './ui.js';
 
@@ -199,7 +199,7 @@ export async function push() {
   setStatus('busy');
   for (let i = 0; i < dirty.length; i += 400) {
     const rows = dirty.slice(i, i + 400).map(r => ({ id: r.id, user_id: user.id, kind: r.kind, data: r.data, updated_at: r.updatedAt, deleted: r.deleted }));
-    const { error } = await sb.from('user_records').upsert(rows, { onConflict: 'user_id,id' });
+    const { error } = await sb.from('toploader_records').upsert(rows, { onConflict: 'user_id,id' });
     if (error) { setStatus('err', error.message); throw error; }
   }
   dirty.forEach(r => { r.dirty = false; });
@@ -217,7 +217,7 @@ export async function pull() {
   let changed = 0, from = 0, newest = state.meta.lastPull;
   const since = state.meta.lastPull;
   for (;;) {
-    let q = sb.from('user_records').select('id,kind,data,updated_at,deleted,synced_at').eq('user_id', user.id).order('synced_at').range(from, from + 999);
+    let q = sb.from('toploader_records').select('id,kind,data,updated_at,deleted,synced_at').eq('user_id', user.id).order('synced_at').range(from, from + 999);
     if (since) q = q.gt('synced_at', since);
     const { data, error } = await q;
     if (error) { setStatus('err', error.message); throw error; }
@@ -265,7 +265,7 @@ export async function initSync() {
 export async function serverHistory(key) {
   const sb = await getClient();
   if (!sb) return [];
-  const { data, error } = await sb.from('price_history').select('day,finish,price').eq('card_key', key).order('day').limit(1000);
+  const { data, error } = await sb.from('toploader_prices').select('day,finish,price').eq('card_key', key).order('day').limit(1000);
   if (error) return [];
   return data;
 }
@@ -276,6 +276,6 @@ export async function shareTodayPrices(cards) {
   const rows = [];
   for (const c of cards) for (const v of c.variants || []) if (v.market != null) rows.push({ card_key: c.key, day: today(), finish: v.finish, price: v.market });
   for (let i = 0; i < rows.length; i += 500) {
-    await sb.from('price_history').upsert(rows.slice(i, i + 500), { onConflict: 'card_key,day,finish', ignoreDuplicates: true });
+    await sb.from('toploader_prices').upsert(rows.slice(i, i + 500), { onConflict: 'card_key,day,finish', ignoreDuplicates: true });
   }
 }

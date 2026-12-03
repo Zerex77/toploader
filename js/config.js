@@ -3,8 +3,8 @@
 // the Supabase anon key is meant to be public (row-level security protects the data).
 export const CONFIG = {
   // Supabase project (Settings → API). Leave blank to run in local-only mode (no accounts/sync).
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
+  SUPABASE_URL: 'https://eiftinbzwcuxalnnmjra.supabase.co',
+  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVpZnRpbmJ6d2N1eGFsbm5tanJhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4OTg2MDQsImV4cCI6MjEwNzQ3NDYwNH0.Jf6X047-EfWm3EUxkCIX4YLACZLmrnqXFzOAwQrlNEg',
 
   // Your Cloudflare Worker URL, e.g. https://toploader-feeds.yourname.workers.dev
   // Powers News, Hot Commanders, popular deck imports and daily price history.

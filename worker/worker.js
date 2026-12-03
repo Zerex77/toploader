@@ -5,7 +5,7 @@
 //   GET /edhrec/average/:slug         EDHREC average deck for a commander
 //   GET /import?url=                  import a Moxfield or Archidekt deck link
 //   GET /pokemon/meta                 current Pokémon TCG meta decks (Limitless)
-// Cron: daily price snapshot of every tracked card into Supabase price_history.
+// Cron: daily price snapshot of every tracked card into Supabase toploader_prices.
 
 const FEEDS = [
   { game: 'pokemon', source: 'PokeBeach', url: 'https://www.pokebeach.com/feed' },
@@ -193,7 +193,7 @@ async function snapshotPrices(env) {
   const sb = (path, init = {}) => fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, {
     ...init, headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
-  const res = await sb('tracked_cards?select=card_key');
+  const res = await sb('toploader_tracked_cards?select=card_key');
   if (!res.ok) throw new Error('Supabase ' + res.status);
   const keys = (await res.json()).map(r => r.card_key).filter(Boolean);
   const day = new Date().toISOString().slice(0, 10);
@@ -227,7 +227,7 @@ async function snapshotPrices(env) {
     await new Promise(r2 => setTimeout(r2, 120));
   }
   for (let i = 0; i < rows.length; i += 1000) {
-    await sb('price_history?on_conflict=card_key,day,finish', {
+    await sb('toploader_prices?on_conflict=card_key,day,finish', {
       method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows.slice(i, i + 1000)),
     });
   }

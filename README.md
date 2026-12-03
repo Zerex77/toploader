@@ -24,6 +24,8 @@ The camera only works over **https**, and GitHub Pages provides https. With no f
 
 ## 2. Accounts & sync (Supabase, free)
 
+> **Already done:** Toploader uses the existing *sproutle* Supabase project (tables prefixed `toploader_`), and the keys are in `js/config.js`. The one remaining step is **Authentication → URL Configuration → Redirect URLs → add `https://zerex77.github.io/toploader/**`** so sign-up and password-reset emails link back to Toploader. The steps below are for setting it up in a different project.
+
 1. Create a project at https://supabase.com.
 2. Go to **SQL Editor → New query**, paste in all of `supabase/schema.sql`, and click **Run**.
 3. Go to **Authentication → URL Configuration** and set **Site URL** to your GitHub Pages URL.
