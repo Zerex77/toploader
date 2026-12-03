@@ -4,7 +4,9 @@ import { card as cached, cacheCard, items, unitValue, itemTotal, localHistory, s
 import { pokemonByIds } from '../api/pokemon.js';
 import { mtgCollection } from '../api/mtg.js';
 import { finishLabel } from '../api/cards.js';
-import { openAddSheet, openEditItem } from './add.js';
+import { openAddSheet, openEditItem, resultRow } from './add.js';
+import { takeScanResult } from '../scanstate.js';
+import { modal } from '../ui.js';
 
 let root, key, finish, remote = [];
 
@@ -20,6 +22,8 @@ export async function render(el, param) {
   const mine = items().filter(i => i.key === key);
   finish = mine[0]?.finish || c.variants?.find(v => v.market != null)?.finish || c.variants?.[0]?.finish;
   draw();
+  const scan = takeScanResult(key);
+  if (scan) showScanBanner(c, scan);
   serverHistory(key).then(rows => { remote = rows; if (root.isConnected) drawChart(); });
 }
 
@@ -96,4 +100,26 @@ function draw() {
   root.querySelector('#d-finish')?.addEventListener('change', e => { finish = e.target.value; drawChart(); });
   root.querySelectorAll('[data-id]').forEach(row => row.onclick = () => openEditItem(mine.find(i => i.id === row.dataset.id)));
   drawChart();
+}
+
+// Arrived from the scanner: offer the add sheet right away, plus a way out if it picked wrong.
+function showScanBanner(c, scan) {
+  const box = document.createElement('div');
+  box.className = 'notice';
+  box.style.margin = '0 0 12px';
+  box.innerHTML = `<div class="row wrap"><b>Scanned ✓</b><span class="spacer"></span>
+    ${scan.alternatives.length ? '<button class="btn sm" id="sb-alt">Not this card?</button>' : ''}
+    <a class="btn sm primary" href="#/scan">Scan next</a></div>`;
+  root.prepend(box);
+  box.querySelector('#sb-alt')?.addEventListener('click', () => {
+    const m = modal(`<h3>Other possible matches <button class="btn sm" data-close>Close</button></h3>
+      <div class="list">${scan.alternatives.map(resultRow).join('')}</div>`);
+    m.el.querySelector('.list').addEventListener('click', e => {
+      const row = e.target.closest('[data-key]'); if (!row) return;
+      const alt = scan.alternatives.find(a => a.key === row.dataset.key);
+      m.close();
+      import('../store.js').then(({ cacheCard }) => { cacheCard(alt); location.hash = '#/card/' + encodeURIComponent(alt.key); setTimeout(() => openAddSheet(alt, { onDone: () => { location.hash = '#/scan'; } }), 300); });
+    });
+  });
+  openAddSheet(c, { onDone: () => { location.hash = '#/scan'; } });
 }

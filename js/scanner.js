@@ -1,6 +1,7 @@
 // Card recognition: crop the card from a camera frame, OCR the name and number bands,
 // then look the card up. Runs fully in the browser with Tesseract.js.
-import { searchPokemon } from './api/pokemon.js';
+import { searchPokemon, identifyPokemon, loadPokemonNames } from './api/pokemon.js';
+import { rankByImage } from './match.js';
 import { searchMtg, mtgBySetNumber } from './api/mtg.js';
 
 let workerPromise = null;
@@ -26,11 +27,11 @@ export function getOcr() {
   return workerPromise;
 }
 
-async function ocr(canvas, { digits = false } = {}) {
+async function ocr(canvas, { digits = false, psm } = {}) {
   const w = await getOcr();
   await w.setParameters({
-    tessedit_pageseg_mode: digits ? '7' : '6',
-    tessedit_char_whitelist: digits ? '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ•·.-' : '',
+    tessedit_pageseg_mode: String(psm || (digits ? 7 : 6)),
+    tessedit_char_whitelist: digits ? '0123456789/' : '',
   });
   return (await w.recognize(canvas)).data.text || '';
 }
@@ -62,31 +63,43 @@ export async function cropFromFile(file) {
   return out;
 }
 
-// Cut a band from the card (fractions of width/height), upscale, grayscale and boost contrast.
-function band(card, x, y, w, h) {
+// Cut a band from the card (fractions of width/height), upscale, grayscale and stretch contrast
+// (2nd–98th percentile, which copes with glare better than a fixed curve).
+function band(card, x, y, w, h, scale = 2) {
   const c = document.createElement('canvas');
   const sw = card.width * w, sh = card.height * h;
-  c.width = sw * 2.5; c.height = sh * 2.5;
+  c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
   const g = c.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingQuality = 'high';
   g.drawImage(card, card.width * x, card.height * y, sw, sh, 0, 0, c.width, c.height);
   const img = g.getImageData(0, 0, c.width, c.height);
   const d = img.data;
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < d.length; i += 4) { const v = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0; d[i] = v; hist[v]++; }
+  const total = d.length / 4;
+  let acc = 0, lo = 0, hi = 255;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.02) { lo = v; break; } }
+  acc = 0;
+  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= total * 0.02) { hi = v; break; } }
+  const span = Math.max(1, hi - lo);
   let sum = 0;
-  for (let i = 0; i < d.length; i += 4) { const v = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; d[i] = v; sum += v; }
-  const mean = sum / (d.length / 4);
-  for (let i = 0; i < d.length; i += 4) {
-    let v = (d[i] - mean) * 1.9 + 128;
-    v = Math.max(0, Math.min(255, v));
-    d[i] = d[i + 1] = d[i + 2] = v;
-  }
-  // Dark text on light background reads best; invert mostly-dark bands.
-  if (mean < 110) for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 255 - d[i];
+  for (let i = 0; i < d.length; i += 4) { const v = Math.max(0, Math.min(255, ((d[i] - lo) / span) * 255)); d[i] = v; sum += v; }
+  const invert = sum / total < 110; // light text on dark: flip so text is dark
+  for (let i = 0; i < d.length; i += 4) { const v = invert ? 255 - d[i] : d[i]; d[i] = d[i + 1] = d[i + 2] = v; }
   g.putImageData(img, 0, 0);
   return c;
 }
 
-const NOISE = /\b(BASIC|STAGE\s*[12I]|STAGE|TRAINER|SUPPORTER|ITEM|EVOLVES|FROM|ENERGY|HP|LV|ex)\b/gi;
+const NOISE = /\b(BASIC|STAGE\s*[12I]|STAGE|TRAINER|SUPPORTER|ITEM|EVOLVES|FROM|ENERGY|HP|LV|POK[EÉ]MON|PUT|ON|THE|ex)\b/gi;
+
+// Candidate name lines from the top-band text (numbers, HP and card-type words removed).
+export function nameLines(top) {
+  return top.split('\n').map(line => {
+    let l = line.replace(/\d+/g, ' ').replace(NOISE, ' ').replace(/[^A-Za-zÀ-ÿ' .\-]/g, ' ');
+    l = l.split(/\s+/).filter(w => w.length >= 3 || /^(ex|v|gx)$/i.test(w)).join(' ');
+    return l.trim();
+  }).filter(l => l.length >= 3);
+}
 
 export function parsePokemon(top, bottom) {
   let name = top.split('\n').map(l => l.replace(/\bHP\s*\d+.*$/i, '').replace(/\d+/g, '').replace(NOISE, ' ').replace(/[^A-Za-zÀ-ÿ' .\-]/g, ' ').replace(/\s+/g, ' ').trim())
@@ -110,22 +123,27 @@ export function parseMtg(top, bottom) {
 
 // Returns {read, raw, candidates}
 export async function recognize(card, game) {
-  const topBand = game === 'pokemon' ? band(card, 0.05, 0.025, 0.72, 0.085) : band(card, 0.05, 0.035, 0.68, 0.075);
-  const botBand = game === 'pokemon' ? band(card, 0.02, 0.88, 0.96, 0.1) : band(card, 0.02, 0.885, 0.6, 0.09);
-  const top = await ocr(topBand);
-  let bottom = await ocr(botBand, { digits: true });
   if (game === 'pokemon') {
-    let read = parsePokemon(top, bottom);
-    if (!read.number) {
-      // Second try on the bottom band with normal settings (older cards put the number at the right).
-      bottom += '\n' + await ocr(botBand);
-      read = parsePokemon(top, bottom);
+    loadPokemonNames();
+    const top = await ocr(band(card, 0.03, 0.02, 0.94, 0.16, 2), { psm: 11 });
+    // Number: sparse read of each bottom corner (old cards print it bottom-right, new ones bottom-left).
+    let bottom = '', m = null;
+    for (const [x, w] of [[0.5, 0.49], [0.01, 0.5]]) {
+      const t = await ocr(band(card, x, 0.82, w, 0.17, 3), { digits: true, psm: 11 });
+      bottom += t + '\n';
+      m = t.match(/(\d{1,3})\s*\/\s*(\d{2,3})/);
+      if (m) break;
     }
-    let candidates = [];
-    if (read.number || read.name) candidates = await searchPokemon(read.name, { number: read.number, setTotal: read.setTotal, fuzzy: true }).catch(e => { console.warn(e); return []; });
-    if (!candidates.length && read.name && read.number) candidates = await searchPokemon(read.name, { fuzzy: true }).catch(() => []);
-    return { read, raw: { top, bottom }, candidates: candidates.slice(0, 24) };
+    const lines = nameLines(top);
+    const read = { name: lines[0] || '', number: m ? m[1] : null, setTotal: m ? Number(m[2]) : null };
+    const res = await identifyPokemon({ lines, number: read.number, setTotal: read.setTotal, scanCanvas: card, rankByImage }).catch(e => { console.warn(e); return { candidates: [], confident: false }; });
+    if (res.matchedName) read.name = res.matchedName;
+    return { read, raw: { top, bottom }, candidates: res.candidates.slice(0, 24), confident: res.confident, debug: res.scores };
   }
+  const topBand = band(card, 0.04, 0.025, 0.8, 0.1, 2.5);
+  const botBand = band(card, 0.02, 0.88, 0.6, 0.1, 3);
+  const top = await ocr(topBand);
+  const bottom = (await ocr(botBand, { psm: 11 })) + '\n' + (await ocr(botBand, { digits: true, psm: 11 }));
   const read = parseMtg(top, bottom);
   let candidates = [];
   if (read.set && read.number) {
@@ -143,7 +161,15 @@ export async function recognize(card, game) {
     }
   }
   if (read.set) candidates.sort((a, b) => (b.setCode === read.set) - (a.setCode === read.set) || (b.number === read.number) - (a.number === read.number));
-  return { read, raw: { top, bottom }, candidates: candidates.slice(0, 24) };
+  // Several printings of one MTG card: let the picture decide between them.
+  if (candidates.length > 1 && !(read.set && candidates[0].setCode === read.set)) {
+    const ranked = await rankByImage(card, candidates.slice(0, 30), c => c.image).catch(() => null);
+    if (ranked?.length) candidates = [...ranked.map(r => r.item), ...candidates.slice(30)];
+    const conf = ranked && ranked.length > 1 && ranked[0].score >= 0.45 && ranked[0].score - ranked[1].score >= 0.08;
+    return { read, raw: { top, bottom }, candidates: candidates.slice(0, 24), confident: !!conf || candidates.length === 1 };
+  }
+  const confident = candidates.length === 1 || !!(read.set && read.number && candidates[0]?.setCode === read.set && String(candidates[0]?.number) === String(read.number));
+  return { read, raw: { top, bottom }, candidates: candidates.slice(0, 24), confident };
 }
 
 /* ---------- auto-scan helpers ---------- */

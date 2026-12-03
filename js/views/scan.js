@@ -3,6 +3,7 @@ import { esc, money, toast } from '../ui.js';
 import { cropFromFile, recognize, getOcr, frameSample, frameDiff, cropCard } from '../scanner.js';
 import { openAddSheet, openSearch, resultRow } from './add.js';
 import { addItem, state, save } from '../store.js';
+import { setScanResult } from '../scanstate.js';
 
 let root, stream = null, game, busy = false, results = [];
 let timer = null, prevGray = null, stable = 0, lastTried = null, lastTriedAt = 0, paused = false;
@@ -29,7 +30,7 @@ export async function render(el) {
       <label class="btn sm"><input type="file" accept="image/*" capture="environment" id="sc-file" hidden>Use a photo</label>
       <button class="btn sm" id="sc-search">Search by name</button>
     </div>
-    <p class="small muted" style="text-align:center">Auto-scan reads a card as soon as it's steady in the frame. Rapid add puts the best match straight into your collection (NM, ×1). Use both together to work through a stack hands-free.</p>
+    <p class="small muted" style="text-align:center">Auto-scan reads a card as soon as it's steady in the frame, then opens it. Rapid add instead puts each confident match straight into your collection (NM, ×1) and keeps scanning.</p>
     <div id="sc-out"></div>`;
 
   root.querySelector('#sc-game').onclick = e => {
@@ -105,7 +106,7 @@ function tick() {
   stable = moving < 7 ? stable + 1 : 0;
   // Don't re-read the card we just handled until it changes (or 5 s pass, for retries after a miss).
   if (lastTried && frameDiff(s.gray, lastTried) < 16 && Date.now() - lastTriedAt < 5000) { hint('Next card when ready'); return; }
-  if (stable < 2) { frameColor('#f2b544'); hint('Hold steady…'); return; }
+  if (stable < 1) { frameColor('#f2b544'); hint('Hold steady…'); return; }
   lastTried = s.gray; lastTriedAt = Date.now();
   frameColor('#3ecf8e');
   analyze(s.big, { manual: false });
@@ -125,7 +126,10 @@ async function analyze(cardCanvas, { manual }) {
   const out = root.querySelector('#sc-out');
   if (manual) out.innerHTML = '<div class="skeleton" style="margin-top:14px"></div>';
   try {
-    setStatus('Reading card…');
+    // The picture is captured: the phone can move while we identify it.
+    navigator.vibrate?.(25);
+    setStatus('Got it ✓ Identifying…');
+    hint('You can move your phone');
     const r = await recognize(cardCanvas, game);
     if (!root.isConnected) return;
     results = r.candidates;
@@ -146,7 +150,13 @@ async function analyze(cardCanvas, { manual }) {
         hint(`Couldn't read it (saw “${readLine}”). Tilt to cut glare.`);
       }
       frameColor('#f06a6a');
-    } else if (state.settings.rapid) {
+    } else if (r.confident && !state.settings.rapid) {
+      // Sure of the card: jump straight to its page with the add sheet open.
+      setScanResult(results[0].key, results.slice(1, 8), readLine);
+      stopCamera();
+      location.hash = '#/card/' + encodeURIComponent(results[0].key);
+      return;
+    } else if (state.settings.rapid && r.confident) {
       pick(results[0]);
       navigator.vibrate?.([20, 40, 20]);
       out.innerHTML = `<h2>Added <small>read “${esc(readLine)}”</small></h2>${resultRow(results[0])}
@@ -155,7 +165,7 @@ async function analyze(cardCanvas, { manual }) {
     } else {
       paused = true;
       navigator.vibrate?.(30);
-      out.innerHTML = `<h2>Is it one of these? <small>read “${esc(readLine)}”</small></h2><div class="list">${results.map(resultRow).join('')}</div>
+      out.innerHTML = `<h2>Which one is it? <small>best match first</small></h2><div class="list">${results.map(resultRow).join('')}</div>
         <button class="btn block" id="sc-next" style="margin-top:10px">None of these — scan again</button>`;
       out.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }

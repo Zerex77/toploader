@@ -180,3 +180,91 @@ export async function pokemonSets() {
 }
 
 export { CONFIG };
+
+/* ---------- scanner identification ---------- */
+
+let namesPromise = null;
+const NAMES_KEY = 'toploader:pokemon-names';
+
+// Every Pokémon card name (~4,500), cached on the device for a week.
+export function loadPokemonNames() {
+  if (namesPromise) return namesPromise;
+  namesPromise = (async () => {
+    try {
+      const cached = JSON.parse(localStorage.getItem(NAMES_KEY) || 'null');
+      if (cached && Date.now() - cached.t < 7 * 864e5 && cached.names?.length > 1000) return cached.names;
+    } catch {}
+    if (!CONFIG.SUPABASE_URL) return [];
+    const res = await fetch(`${CONFIG.SUPABASE_URL}/rest/v1/toploader_meta?key=eq.pokemon_names&select=value`, {
+      headers: { apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: `Bearer ${CONFIG.SUPABASE_ANON_KEY}` },
+    });
+    const rows = res.ok ? await res.json() : [];
+    const names = rows[0]?.value || [];
+    try { localStorage.setItem(NAMES_KEY, JSON.stringify({ t: Date.now(), names })); } catch {}
+    return names;
+  })().catch(() => { namesPromise = null; return []; });
+  return namesPromise;
+}
+
+// Closest real card names to the text lines the camera read.
+export async function bestNames(lines, k = 3) {
+  const names = await loadPokemonNames();
+  const scored = new Map();
+  for (const line of lines) {
+    const L = letters(line);
+    if (L.length < 3) continue;
+    for (const n of names) {
+      const N = letters(n);
+      if (Math.abs(N.length - L.length) > Math.max(4, L.length * 0.6)) continue;
+      const s = nameScore(line, n);
+      if (s > (scored.get(n) || 0)) scored.set(n, s);
+    }
+  }
+  const ranked = [...scored.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length).slice(0, k).map(([name, score]) => ({ name, score }));
+  if (!ranked.length) return lines.filter(l => letters(l).length >= 3).slice(0, k).map(name => ({ name, score: 0.4 }));
+  return ranked;
+}
+
+// Pick the exact printing: name → all printings → card number + picture comparison.
+// Returns {candidates, confident, matchedName}.
+export async function identifyPokemon({ lines, number, setTotal, scanCanvas, rankByImage }) {
+  const names = (await bestNames(lines)).filter(n => n.score >= 0.5);
+  if (!names.length && !number) return { candidates: [], confident: false };
+  let pool_ = [];
+  for (const n of names.slice(0, 2)) {
+    const list = await listBy({ name: n.name }).catch(() => []);
+    const exact = list.filter(b => letters(b.name) === letters(n.name));
+    pool_.push(...(exact.length ? exact : list).map(b => ({ ...b, nameScore: n.score })));
+    if (n.score >= 0.85 && exact.length) break;
+  }
+  if (!pool_.length && number) {
+    // Name unreadable: fall back to every card with that number.
+    for (const v of numberVariants(number)) pool_.push(...(await listBy({ localId: v }).catch(() => [])).map(b => ({ ...b, nameScore: 0.3 })));
+  }
+  const seen = new Set();
+  pool_ = pool_.filter(b => !seen.has(b.id) && seen.add(b.id)).slice(0, 48);
+  if (!pool_.length) return { candidates: [], confident: false };
+
+  const numMatch = b => number && String(b.localId).replace(/^0+(?=\d)/, '') === String(number).replace(/^0+(?=\d)/, '');
+  let ranked = pool_.map(b => ({ item: b, score: 0 }));
+  if (pool_.length > 1 && scanCanvas && rankByImage) {
+    ranked = await rankByImage(scanCanvas, pool_, b => b.image + '/low.webp');
+  }
+  for (const r of ranked) r.total = r.score + (numMatch(r.item) ? 0.35 : 0) + (r.item.nameScore || 0) * 0.15;
+  ranked.sort((a, b) => b.total - a.total);
+  const top = ranked.slice(0, 8);
+  const full = (await pool(top.map(r => r.item), 8, b => detail(b.id))).filter(Boolean);
+  let cards = await Promise.all(full.map(normPokemon));
+  if (setTotal) {
+    // A matching set size is strong evidence; float those up without losing picture order otherwise.
+    cards = [...cards.filter(c => c.setTotal === setTotal), ...cards.filter(c => c.setTotal !== setTotal)];
+  }
+  const best = ranked[0], second = ranked[1];
+  const confident = ranked.length === 1
+    || (numMatch(best.item) && (best.item.nameScore || 0) >= 0.6)
+    || (best.score >= 0.45 && (!second || best.score - second.score >= 0.08));
+  // Keep card order aligned with ranking (details may resolve out of order).
+  const order = new Map(top.map((r, i) => [r.item.id, i]));
+  if (!setTotal) cards.sort((a, b) => order.get(a.id) - order.get(b.id));
+  return { candidates: cards, confident, matchedName: names[0]?.name, scores: ranked.slice(0, 5).map(r => ({ id: r.item.id, img: +r.score.toFixed(2), total: +r.total.toFixed(2) })) };
+}
