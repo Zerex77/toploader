@@ -1,0 +1,114 @@
+# Builds the Toploader iOS app on a Mac in the cloud and uploads it to TestFlight.
+# Run it from GitHub: Actions → "iOS build → TestFlight" → Run workflow.
+# Needs these repository secrets (Settings → Secrets and variables → Actions):
+#   APPLE_TEAM_ID   10-character Team ID (developer.apple.com → Account → Membership details)
+#   ASC_KEY_ID      App Store Connect API key ID
+#   ASC_ISSUER_ID   App Store Connect API issuer ID
+#   ASC_KEY         Full contents of the downloaded AuthKey_XXXX.p8 file
+name: iOS build → TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'App version shown on the App Store (e.g. 1.0.0)'
+        default: '1.0.0'
+        required: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Capacitor
+        run: npm install --no-audit --no-fund
+
+      - name: Bundle the web app
+        run: npm run build:www
+
+      - name: Create the iOS project
+        run: npx cap add ios
+
+      - name: App icon, splash screen and permissions
+        run: |
+          APP=ios/App/App
+          ICONS=$APP/Assets.xcassets/AppIcon.appiconset
+          rm -f $ICONS/*.png
+          cp ios-assets/icon-1024.png $ICONS/AppIcon-1024.png
+          cat > $ICONS/Contents.json <<'JSON'
+          {"images":[{"filename":"AppIcon-1024.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}
+          JSON
+          for f in $APP/Assets.xcassets/Splash.imageset/*.png; do cp ios-assets/splash-2732.png "$f"; done
+          PL=$APP/Info.plist
+          set_key() { /usr/libexec/PlistBuddy -c "Delete :$1" $PL 2>/dev/null || true; /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" $PL; }
+          set_key NSCameraUsageDescription string "Toploader uses the camera to scan your cards and add them to your collection."
+          set_key NSPhotoLibraryUsageDescription string "Toploader reads a photo you choose so it can identify the card in it."
+          set_key ITSAppUsesNonExemptEncryption bool false
+          set_key CFBundleDisplayName string Toploader
+          npx cap sync ios
+
+      - name: Signing key
+        env:
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          mkdir -p $RUNNER_TEMP/keys
+          printf '%s' "$ASC_KEY" > $RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8
+
+      - name: Build
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          cd ios/App
+          if [ -d App.xcworkspace ]; then SRC="-workspace App.xcworkspace"; else SRC="-project App.xcodeproj"; fi
+          xcodebuild $SRC -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath $RUNNER_TEMP/App.xcarchive archive \
+            DEVELOPMENT_TEAM=$TEAM CODE_SIGN_STYLE=Automatic TARGETED_DEVICE_FAMILY=1 \
+            MARKETING_VERSION=${{ inputs.version }} CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath $RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8 \
+            -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID | tail -n 200
+          test -d $RUNNER_TEMP/App.xcarchive
+
+      - name: Upload to TestFlight
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          cat > $RUNNER_TEMP/export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath $RUNNER_TEMP/App.xcarchive \
+            -exportOptionsPlist $RUNNER_TEMP/export.plist -exportPath $RUNNER_TEMP/out \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath $RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8 \
+            -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID
+
+      - name: Clean up key
+        if: always()
+        run: rm -rf $RUNNER_TEMP/keys

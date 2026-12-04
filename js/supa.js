@@ -1,5 +1,5 @@
 // Supabase client (accounts + cloud sync). Loaded lazily so the app still runs without it.
-import { CONFIG } from './config.js';
+import { CONFIG, NATIVE, WEB_URL } from './config.js';
 
 let clientPromise = null;
 
@@ -26,7 +26,7 @@ export async function getUser() {
 
 export async function signUp(email, password) {
   const sb = await getClient();
-  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
+  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: NATIVE ? WEB_URL : location.origin + location.pathname } });
   if (error) throw error;
   return data;
 }
@@ -40,7 +40,7 @@ export async function signIn(email, password) {
 
 export async function sendReset(email) {
   const sb = await getClient();
-  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: NATIVE ? WEB_URL : location.origin + location.pathname });
   if (error) throw error;
 }
 

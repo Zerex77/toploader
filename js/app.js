@@ -5,6 +5,9 @@ import { needsRefresh, refreshPrices } from './api/cards.js';
 import { onAuthChange, supaEnabled } from './supa.js';
 import { startSync } from './store.js';
 import { openAccount } from './views/account.js';
+import { NATIVE } from './config.js';
+
+if (NATIVE) document.documentElement.classList.add('native');
 
 const routes = {
   home: () => import('./views/home.js'),

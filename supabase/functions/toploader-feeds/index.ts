@@ -19,7 +19,8 @@ const env = {
 
 // Where the app may call from (browsers enforce this; server-side abuse is handled by rate limits).
 const ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || 'https://zerex77.github.io').split(',');
-const originOk = (o: string | null) => !o || ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
+// capacitor://localhost is the iOS app.
+const originOk = (o: string | null) => !o || ORIGINS.includes(o) || o === 'capacitor://localhost' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
 
 // Requests per caller per 10 minutes (cached responses don't count).
 const LIMITS = { bracket: 40, import: 20, snapshot: 300, default: 90 };

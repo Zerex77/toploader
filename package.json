@@ -1,0 +1,17 @@
+{
+  "name": "toploader",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Toploader iOS app shell (Capacitor). The web app itself needs no build step.",
+  "scripts": {
+    "build:www": "node scripts/build-www.mjs",
+    "ios:sync": "npm run build:www && npx cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "latest",
+    "@capacitor/ios": "latest"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "latest"
+  }
+}
