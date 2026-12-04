@@ -1,6 +1,7 @@
 // Deck view: ownership vs collection, cost to complete, where to buy, edit.
 import { deckBox } from '../boxview.js';
 import { reduced } from '../motion.js';
+import { isPreview, getPreview, setPreview, dropPreview } from '../preview.js';
 import { $, esc, money, toast, confirmBox, timeAgo, pageHeader } from '../ui.js';
 import { getRecord, putRecord, deleteRecord, restoreRecord, addWant, batch, state } from '../store.js';
 import { coverage, priceDeck, tcgplayerMassEntry, toText, isBasic } from '../decklist.js';
@@ -15,8 +16,8 @@ let root, id, filter = 'all', pricing = false;
 
 export function render(el, param) {
   root = el; id = param; filter = 'all'; editing = false;
-  const rec = getRecord(id);
-  if (!rec) { root.innerHTML = `${pageHeader('Deck', { back: '#/decks' })}<div class="empty"><b>This deck isn't here</b>It may have been deleted on another device.</div>`; return; }
+  const rec = isPreview(id) ? (getPreview(id) ? { data: getPreview(id) } : null) : getRecord(id);
+  if (!rec) { root.innerHTML = `${pageHeader('Deck', { back: '#/decks' })}<div class="empty"><b>This deck isn't here</b>${isPreview(id) ? 'Previews last until you close the app. Open it again from Popular decks.' : 'It may have been deleted on another device.'}</div>`; return; }
   draw();
   // Older decks were priced before stats existed: price again to get card types, costs and roles.
   const stale = rec.data.priced && Object.values(rec.data.priced).some(x => x && (rec.data.game === 'mtg' ? x.t === undefined : x.cat === undefined));
@@ -46,10 +47,14 @@ function analysis(d) {
   return d.game === 'mtg' ? analyzeMtg(d, d.sb?.hash === deckHash(d) ? d.sb : null) : analyzePokemon(d, meta);
 }
 
-export function refresh() { if (root?.isConnected && getRecord(id)) draw(); }
+export function refresh() { if (root?.isConnected && (isPreview(id) ? getPreview(id) : getRecord(id))) draw(); }
 
-const deck = () => getRecord(id).data;
-const save = d => putRecord('deck', { ...d, updatedAt: new Date().toISOString() }, id);
+const deck = () => (isPreview(id) ? getPreview(id) : getRecord(id).data);
+// A preview is only kept for this session; a saved deck goes to your decks and syncs.
+const save = d => {
+  if (isPreview(id)) { setPreview(id, d); queueMicrotask(refresh); return; }
+  putRecord('deck', { ...d, updatedAt: new Date().toISOString() }, id);
+};
 
 async function runPricing() {
   if (pricing) return;
@@ -106,8 +111,9 @@ function draw() {
     <div class="deck-top">
       <a class="icon-btn" href="#/decks" data-back aria-label="Back to decks"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
       <span class="eyebrow">${d.game === 'pokemon' ? 'Pokémon deck' : 'Commander deck'} · ${cv.total} cards</span>
-      <button class="icon-btn" id="k-menu" aria-label="More deck actions"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></button>
+      ${isPreview(id) ? '<span style="width:44px"></span>' : '<button class="icon-btn" id="k-menu" aria-label="More deck actions"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></button>'}
     </div>
+    ${isPreview(id) ? `<div class="preview-bar"><span><b>Preview</b> · not in your decks yet</span><button class="btn sm primary" id="k-keep">Save to my decks</button></div>` : ''}
     <div class="showcase">
       <button class="sbox" id="k-showcase" style="${boxTheme(d, cv)}" aria-label="Open the ${esc(d.name)} deck box and flip through its cards">
         <span class="sbox-lid"><span class="sbox-seam"></span><span class="sbox-mark">TOPLOADER</span></span>
@@ -148,7 +154,13 @@ function draw() {
     toast(`Added ${list.length} cards to your wishlist`, { action: { label: 'Undo', run: () => batch(() => ids.forEach(deleteRecord)) } });
   });
   root.querySelector('#k-done')?.addEventListener('click', () => { editing = false; draw(); });
-  root.querySelector('#k-menu').onclick = () => deckMenu(d, missing);
+  root.querySelector('#k-menu')?.addEventListener('click', () => deckMenu(d, missing));
+  root.querySelector('#k-keep')?.addEventListener('click', () => {
+    const rec = putRecord('deck', { ...deck(), createdAt: new Date().toISOString() });
+    dropPreview(id);
+    toast(`Saved ${shortName(rec.data?.name || deck().name)} to your decks`);
+    location.replace('#/deck/' + encodeURIComponent(rec.id));
+  });
   root.querySelector('#k-filter').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; draw(); } };
   root.querySelector('#k-add').onclick = () => openSearch({
     game: d.game, title: 'Add a card to this deck', onPick: c => {

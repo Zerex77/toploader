@@ -921,3 +921,5 @@ h2 small, .label, .eyebrow, .nx .k, .news-item .src, .lcd-k, .h-value .label, .d
 :root[data-theme="light"] { --gold: #B8861C; --gold-edge: #7A5A10; }
 .brand .logo { width: 27px; height: 26px; }
 @media (min-width: 900px) { .topbar .brand .logo { width: 32px; height: 30px; } }
+.preview-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: var(--panel); box-shadow: 0 2px 0 var(--edge), inset 0 0 0 1px var(--line); font-size: 13.5px; }
+.preview-bar b { font-family: var(--f-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--gold); }

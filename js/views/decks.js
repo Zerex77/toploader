@@ -2,6 +2,7 @@
 import { analyzeMtg, deckHash } from '../power.js';
 import { esc, money, modal, toast, errorState } from '../ui.js';
 import { decks, putRecord } from '../store.js';
+import { getPreview, setPreview } from '../preview.js';
 import { parseDecklist, coverage } from '../decklist.js';
 import { workerEnabled, getHotCommanders, getAverageDeck, importDeckUrl, getPokemonMeta } from '../api/feeds.js';
 
@@ -50,21 +51,24 @@ function needWorker(box) {
   box.innerHTML = `<div class="notice">Popular decks and imports from links need the free feeds server. See the README to set it up. Pasting a decklist works now.</div>`;
 }
 
-// Open the EDHREC average deck for a Commander. Reuses the copy you already opened instead of making duplicates.
+// Open the EDHREC average deck for a Commander as a preview. It only joins your decks
+// if you tap "Save to my decks"; one you already saved opens as your copy.
 export async function openAverageDeck(slug, name, img) {
   const url = `https://edhrec.com/average-decks/${slug}`;
   const have = decks().find(d => d.source?.url === url);
   if (have) { location.hash = '#/deck/' + encodeURIComponent(have.id); return; }
-  toast('Loading average deck…');
-  try {
-    const d = await getAverageDeck(slug);
-    const rec = putRecord('deck', {
-      name: `${name} (EDHREC average)`, game: 'mtg', format: 'commander', commander: name,
-      image: img, cards: d.cards, source: { type: 'edhrec', url },
-      createdAt: new Date().toISOString(),
-    });
-    location.hash = '#/deck/' + encodeURIComponent(rec.id);
-  } catch (err) { toast("Couldn't load that deck. Try again in a moment."); }
+  const pid = 'preview-' + slug;
+  if (!getPreview(pid)) {
+    toast('Loading average deck…');
+    try {
+      const d = await getAverageDeck(slug);
+      setPreview(pid, {
+        name: `${name} (EDHREC average)`, game: 'mtg', format: 'commander', commander: name,
+        image: img, cards: d.cards, source: { type: 'edhrec', url },
+      });
+    } catch (err) { return toast("Couldn't load that deck. Try again in a moment."); }
+  }
+  location.hash = '#/deck/' + encodeURIComponent(pid);
 }
 
 async function drawHot() {
