@@ -212,10 +212,20 @@ export function priceFor(cardObj, finish) {
   return v?.market ?? null;
 }
 
-// Unit value of an owned item: manual value wins (useful for graded slabs), else market price.
+// Market prices are for near-mint copies. Played copies sell for less; these are the usual
+// TCGplayer-style discounts, used as an estimate when no manual value is set.
+export const COND_MULT = { NM: 1, LP: 0.85, MP: 0.7, HP: 0.5, DMG: 0.35 };
+export function condPrice(nm, condition) {
+  if (nm == null) return null;
+  return +(nm * (COND_MULT[condition || 'NM'] ?? 1)).toFixed(2);
+}
+
+// Unit value of an owned item: manual value wins (useful for graded slabs), else market price
+// adjusted for condition. Graded cards without a manual value use the raw near-mint price.
 export function unitValue(item) {
   if (item.value != null && item.value !== '') return Number(item.value);
-  return priceFor(card(item.key), item.finish);
+  const nm = priceFor(card(item.key), item.finish);
+  return item.grade ? nm : condPrice(nm, item.condition);
 }
 export const itemTotal = item => (unitValue(item) ?? 0) * (item.qty || 1);
 

@@ -112,7 +112,7 @@ function draw() {
   root.querySelector('#d-add').onclick = () => openAddSheet(c, { defaults: { finish } });
   root.querySelector('#d-want').onclick = () => openWantSheet(c);
   root.querySelector('#d-what').onclick = () => modal(`<h3>Market price <button class="btn sm" data-close>Got it</button></h3>
-    <p>What this card has recently sold for on TCGplayer, the biggest US card marketplace. It's updated every day and is for an ungraded copy in near-mint condition.</p>
+    <p>What this card has recently sold for on TCGplayer, the biggest US card marketplace. It's updated every day and is for an ungraded copy in near-mint condition. For your played copies (LP, MP, HP, DMG) Toploader estimates the value with the usual discounts: 85%, 70%, 50% and 35% of near mint.</p>
     <p class="small muted">Played cards usually sell for less, and graded slabs for more. You can set your own value for any copy.</p>`);
   root.querySelector('#d-fins')?.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;

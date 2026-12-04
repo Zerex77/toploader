@@ -1,6 +1,6 @@
 // Shared sheets: search for a card, add it to the collection, edit an owned item.
 import { esc, money, modal, toast, debounce, searchIcon, gameChip, confirmBox } from '../ui.js';
-import { addItem, putRecord, deleteRecord, restoreRecord, items, priceFor, cacheCard, card as cachedCard, defaultFinish, state, save } from '../store.js';
+import { addItem, putRecord, deleteRecord, restoreRecord, items, priceFor, condPrice, cacheCard, card as cachedCard, defaultFinish, state, save } from '../store.js';
 import { searchCards, finishLabel } from '../api/cards.js';
 
 const CONDITIONS = ['NM', 'LP', 'MP', 'HP', 'DMG'];
@@ -113,8 +113,8 @@ function itemForm(c, it = {}) {
       <div class="grow">
         <div style="font-weight:600;font-size:17px">${esc(c.name)}</div>
         <div class="small muted">${esc(c.set || '')} · #${esc(c.number || '')}</div>
-        <div class="mono" style="margin-top:8px;font-size:22px;font-weight:600" id="f-price">${money(priceFor(c, finish))}</div>
-        <div class="small muted">Market price${variants.length > 1 ? ' for this finish' : ''}</div>
+        <div class="mono" style="margin-top:8px;font-size:22px;font-weight:600" id="f-price">${money(condPrice(priceFor(c, finish), cond))}</div>
+        <div class="small muted" id="f-price-note">Market price${variants.length > 1 ? ' for this finish' : ''}</div>
       </div>
     </div>
     <input type="hidden" id="f-finish" value="${esc(finish)}">
@@ -152,7 +152,13 @@ function readForm(el) {
 function wireForm(el, c) {
   const upd = () => {
     const f = el.querySelector('#f-finish').value;
-    el.querySelector('#f-price').textContent = money(priceFor(c, f));
+    const cond = el.querySelector('#f-cond').value || 'NM';
+    const graded = !!el.querySelector('#f-grade').value;
+    const nm = priceFor(c, f);
+    el.querySelector('#f-price').textContent = money(graded ? nm : condPrice(nm, cond));
+    el.querySelector('#f-price-note').textContent = graded || cond === 'NM' || nm == null
+      ? `Market price${c.variants?.length > 1 ? ' for this finish' : ''}${graded ? ' (raw, near mint)' : ''}`
+      : `Est. for ${COND_NAMES[cond]} · ${money(nm)} near mint`;
     el.querySelector('#f-grade-note').style.display = el.querySelector('#f-grade').value ? '' : 'none';
   };
   const pills = (box, input, attr) => box?.addEventListener('click', e => {
