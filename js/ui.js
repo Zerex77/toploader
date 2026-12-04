@@ -96,7 +96,7 @@ export function modal(html, { onClose } = {}) {
   sheet.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' || innerWidth >= 720) return;
     const onTop = e.target.closest('.grab, h3') || sheet.scrollTop <= 0;
-    if (!onTop || e.target.closest('input,textarea,select,.tray-strip,.curve')) return;
+    if (!onTop || e.target.closest('input,textarea,select,.tray-strip,.curve,.dbox-stage')) return;
     y0 = e.clientY; dy = 0;
   });
   sheet.addEventListener('pointermove', e => {
@@ -141,7 +141,7 @@ export function pullToRefresh(el, run) {
   ind.className = 'ptr';
   ind.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>';
   el.prepend(ind);
-  const start = e => { if (busy || scrollY > 0 || document.body.classList.contains('sheet-open')) return; y0 = e.touches[0].clientY; dy = 0; };
+  const start = e => { if (busy || scrollY > 0 || document.body.classList.contains('sheet-open') || e.target.closest?.('.dbox-stage')) return; y0 = e.touches[0].clientY; dy = 0; };
   const move = e => {
     if (y0 == null) return;
     dy = e.touches[0].clientY - y0;
