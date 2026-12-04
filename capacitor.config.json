@@ -2,9 +2,9 @@
   "appId": "com.zerex77.toploader",
   "appName": "Toploader",
   "webDir": "www",
-  "backgroundColor": "#151413",
+  "backgroundColor": "#0C1317",
   "ios": {
     "contentInset": "never",
-    "backgroundColor": "#151413"
+    "backgroundColor": "#0C1317"
   }
 }

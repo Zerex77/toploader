@@ -1,7 +1,7 @@
 // Toploader configuration.
 // Fill these in after following README.md. Every value is safe to ship in a public site:
 // the Supabase anon key is meant to be public (row-level security protects the data).
-export const APP_VERSION = '3.2.1';
+export const APP_VERSION = '3.3';
 
 // True inside the iOS app (Capacitor injects window.Capacitor).
 export const NATIVE = !!(typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.());
