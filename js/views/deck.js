@@ -1,6 +1,7 @@
 // Deck view: ownership vs collection, cost to complete, where to buy, edit.
 import { deckBox } from '../boxview.js';
-import { esc, money, toast, confirmBox, timeAgo, pageHeader } from '../ui.js';
+import { reduced } from '../motion.js';
+import { $, esc, money, toast, confirmBox, timeAgo, pageHeader } from '../ui.js';
 import { getRecord, putRecord, deleteRecord, restoreRecord, addWant, batch, state } from '../store.js';
 import { coverage, priceDeck, tcgplayerMassEntry, toText, isBasic } from '../decklist.js';
 import { openSearch } from './add.js';
@@ -102,14 +103,24 @@ function draw() {
   const missCount = missing.reduce((n, l) => n + l.missing, 0);
   const group = (title, list) => `<div class="deck-group"><h4><span>${title} · ${list.reduce((n, l) => n + l.qty, 0)}</span><span class="mono">${money(list.reduce((t, l) => t + (l.unit ?? 0) * l.qty, 0), { cents: false })}</span></h4>${list.map(line).join('')}</div>`;
   root.innerHTML = `
-    <div class="deck-hero" style="${d.image ? `background-image:url('${esc(d.image.replace(/'/g, '%27'))}')` : ''}">
-      <a class="icon-btn back" href="#/decks" data-back aria-label="Back to decks"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
-      <button class="icon-btn back" id="k-menu" style="left:auto;right:12px" aria-label="More deck actions"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></button>
-      <div class="in">
-        <div class="eyebrow">${d.game === 'pokemon' ? 'Pokémon deck' : 'Commander deck'} · ${cv.total} cards</div>
-        <h1 style="margin-top:4px">${esc(d.name)}</h1>
-      </div>
+    <div class="deck-top">
+      <a class="icon-btn" href="#/decks" data-back aria-label="Back to decks"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
+      <span class="eyebrow">${d.game === 'pokemon' ? 'Pokémon deck' : 'Commander deck'} · ${cv.total} cards</span>
+      <button class="icon-btn" id="k-menu" aria-label="More deck actions"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></button>
     </div>
+    <div class="showcase">
+      <button class="sbox" id="k-showcase" aria-label="Open the ${esc(d.name)} deck box and flip through its cards">
+        <span class="sbox-lid"><span class="sbox-seam"></span><span class="sbox-mark">TOPLOADER</span></span>
+        <span class="sbox-body">
+          <span class="sbox-window">${showcaseArt(d, cv) ? `<img src="${esc(showcaseArt(d, cv))}" alt="">` : ''}</span>
+          <span class="sbox-name">${esc(shortName(d.name))}</span>
+          <span class="sbox-row"><span class="sbox-lcd">${String(cv.total).padStart(3, '0')} CARDS</span><span class="sbox-led${cv.total && cv.have === cv.total ? ' ok' : ''}"></span></span>
+        </span>
+      </button>
+      <div class="shelf" aria-hidden="true"></div>
+      <div class="sbox-hint">Tap the box to flip through</div>
+    </div>
+    <h1 class="deck-title">${esc(d.name)}</h1>
 
     <p class="deck-summary" style="margin-top:14px">${cv.have === cv.total ? `<b>You own every card</b> in this deck.` : `You own <b>${cv.have} of ${cv.total}</b> cards.${d.priced ? ` <b class="mono">${money(cv.missingCost)}</b> to finish${cv.unpriced ? ` (+${cv.unpriced} unpriced)` : ''}.` : ''}`}</p>
     <div class="progress" style="margin-top:8px" role="progressbar" aria-valuenow="${Math.round(cv.pct * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="Cards owned"><i style="width:${(cv.pct * 100).toFixed(1)}%"></i></div>
@@ -117,7 +128,6 @@ function draw() {
     ${d.priced && !pricing ? powerCard(analysis(d)) : ''}
 
     <div class="row wrap" style="margin-top:14px">
-      <button class="btn sm primary" id="k-box">Flip through</button>
       <button class="btn sm" id="k-add">+ Add card</button>
       ${missing.length ? '<button class="btn sm" id="k-want">♡ Want missing</button>' : ''}
       ${editing ? '<button class="btn sm primary" id="k-done">Done editing</button>' : ''}
@@ -129,7 +139,7 @@ function draw() {
     ${missing.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(missing, d.game))}">Buy ${missCount} missing${d.priced ? ' · ' + money(cv.missingCost) : ''} on TCGplayer ↗</a></div>` : ''}`;
 
   root.querySelector('#k-power')?.addEventListener('click', () => openPower(d, analysis(d)));
-  root.querySelector('#k-box').addEventListener('click', () => openBox(d, cv));
+  root.querySelector('#k-showcase').addEventListener('click', e => openBox(d, coverage(deck()), e.currentTarget));
   root.querySelector('#k-want')?.addEventListener('click', () => {
     const list = missing.filter(l => l.info?.key);
     if (!list.length) return toast('Still getting prices. Try again in a moment.');
@@ -271,10 +281,69 @@ function boxCards(d, cv) {
     sub: !ready ? 'Loading card details…' : `${l.missing === 0 ? 'Owned' : l.have ? `Own ${l.have} of ${l.qty}` : 'Missing'}${l.unit != null ? ` · <b class="mono">${money(l.unit)}</b>` : ''}`,
   }));
 }
-function openBox(d, cv) {
+function openBox(d, cv, from) {
   const cards = boxCards(d, cv);
   if (!cards.length) return toast('No cards to flip through yet.');
-  const m = modal(`<h3>${esc(d.name)} <button class="btn sm" data-close>Done</button></h3><div id="bx"></div>`, { onClose: () => { box = null; } });
-  (m.el.closest?.('.modal') || m.el).classList.add('box-sheet');
-  box = deckBox(m.el.querySelector('#bx'), cards, { label: d.name, onOpen: c => { if (c.key) { m.close(); location.hash = '#/card/' + encodeURIComponent(c.key); } } });
+  const ov = document.createElement('div');
+  ov.className = 'box-open';
+  ov.setAttribute('role', 'dialog');
+  ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-label', d.name);
+  ov.innerHTML = `<div class="bo-top"><h3>${esc(d.name)}</h3><button class="btn sm" data-done>Done</button></div><div class="bo-host"></div>`;
+  const close = () => {
+    if (!ov.isConnected) return;
+    box = null;
+    document.removeEventListener('keydown', onKey);
+    const out = () => { ov.remove(); document.body.classList.remove('sheet-open'); from?.focus(); };
+    if (reduced()) return out();
+    ov.classList.add('closing');
+    lidClose(from);
+    ov.addEventListener('animationend', out, { once: true });
+  };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  ov.querySelector('[data-done]').onclick = close;
+  document.addEventListener('keydown', onKey);
+  const show = () => {
+    $('#modal-root').appendChild(ov);
+    document.body.classList.add('sheet-open');
+    box = deckBox(ov.querySelector('.bo-host'), cards, {
+      label: d.name, brand: shortName(d.name),
+      onOpen: c => { if (c.key) { close(); location.hash = '#/card/' + encodeURIComponent(c.key); } },
+    });
+    ov.querySelector('.dbox-stage')?.focus({ preventScroll: true });
+  };
+  if (reduced() || !from) return show();
+  // Zoom the box toward the middle of the screen and lift its lid, then the cards come out.
+  const r = from.getBoundingClientRect();
+  const dx = innerWidth / 2 - (r.left + r.width / 2), dy = innerHeight * 0.42 - (r.top + r.height / 2);
+  from.classList.add('opening');
+  const a = from.animate([
+    { transform: 'none' },
+    { transform: `translate(${dx}px, ${dy}px) scale(1.18)`, offset: 0.55 },
+    { transform: `translate(${dx}px, ${dy}px) scale(1.3)` },
+  ], { duration: 620, easing: 'cubic-bezier(.3,.7,.2,1)' });
+  from.querySelector('.sbox-lid').animate([
+    { transform: 'none', opacity: 1 },
+    { transform: 'none', opacity: 1, offset: 0.45 },
+    { transform: 'translateY(-70%) rotateX(-75deg)', opacity: 0 },
+  ], { duration: 620, easing: 'cubic-bezier(.4,0,.2,1)' });
+  setTimeout(show, 480);
+  a.onfinish = () => { from.classList.remove('opening'); };
 }
+
+// Closing: the lid drops back on as the box settles onto its shelf.
+function lidClose(from) {
+  if (!from || reduced()) return;
+  from.animate([{ transform: 'scale(1.08)' }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+  from.querySelector('.sbox-lid')?.animate([{ transform: 'translateY(-60%) rotateX(-70deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.3,1.3,.5,1)' });
+}
+
+// Picture shown in the box window: the deck's own art, else its commander's.
+function showcaseArt(d, cv) {
+  if (d.image) return d.image;
+  const c = cv.lines.find(l => l.board === 'commander' && l.info?.image) || cv.lines.find(l => l.info?.image);
+  return c ? (c.info.imageLarge || c.info.image) : '';
+}
+
+// Deck names on the box: drop "(EDHREC average)" and the like.
+function shortName(n) { return String(n || 'Deck').replace(/\s*\(.*?\)\s*$/, ''); }

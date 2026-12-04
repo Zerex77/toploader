@@ -8,7 +8,7 @@ const VIS = 7;          // cards drawn at once (the rest are "deeper" in the box
 const STEP = 13;        // how much higher each card further back sits
 const SHRINK = 0.045;   // how much smaller each card further back looks
 
-export function deckBox(el, list, { onOpen, label = 'Cards', start = 0 } = {}) {
+export function deckBox(el, list, { onOpen, label = 'Cards', start = 0, brand = 'Toploader' } = {}) {
   let cards = list;
   const N = cards.length;
   if (!N) { el.innerHTML = ''; return { destroy() {} }; }
@@ -21,7 +21,7 @@ export function deckBox(el, list, { onOpen, label = 'Cards', start = 0 } = {}) {
       <div class="dbox-well"></div>
       <div class="dbox-slots"></div>
       <div class="dbox-front" aria-hidden="true">
-        <span class="dbox-brand">TOPLOADER</span>
+        <span class="dbox-brand">${esc(brand)}</span>
         <span class="dbox-lcd"><b class="dbox-n"></b></span>
         <span class="dbox-led"></span>
       </div>

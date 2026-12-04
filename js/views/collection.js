@@ -90,7 +90,7 @@ function draw() {
     deckBox(out, list.map(i => ({
       key: i.key, name: i.name, image: card(i.key)?.imageLarge || i.image?.replace('/low.webp', '/high.webp'),
       sub: `${esc(i.set || '')} · #${esc(i.number || '')} · <b class="mono">${money(unitValue(i))}</b>${i.qty > 1 ? ` · ×${i.qty}` : ''}`,
-    })), { label: 'Your collection', onOpen: c => { location.hash = '#/card/' + encodeURIComponent(c.key); } });
+    })), { label: 'Your collection', brand: 'Collection', onOpen: c => { location.hash = '#/card/' + encodeURIComponent(c.key); } });
     return;
   }
   if (state.settings.view === 'list') {

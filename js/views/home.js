@@ -142,7 +142,7 @@ function draw() {
     key: i.key, name: i.name,
     image: card(i.key)?.imageLarge || i.image?.replace('/low.webp', '/high.webp'),
     sub: `${esc(i.set || '')} · #${esc(i.number || '')}${i.addedAt ? ' · added ' + esc(timeAgo(i.addedAt)) : ''}`,
-  })), { label: 'Your latest pulls', onOpen: c => { location.hash = '#/card/' + encodeURIComponent(c.key); } });
+  })), { label: 'Your latest pulls', brand: 'Latest pulls', onOpen: c => { location.hash = '#/card/' + encodeURIComponent(c.key); } });
 
   wireSearch(root, 'hs', { onActive: a => { searching = a; } });
   root.querySelector('#h-search').onclick = () => openSearch();
