@@ -1,10 +1,11 @@
 // Card recognition: crop the card from a camera frame, OCR the name and number bands,
 // then look the card up. Runs fully in the browser with Tesseract.js.
-import { searchPokemon, identifyPokemon, loadPokemonNames } from './api/pokemon.js';
+import { searchPokemon, identifyPokemon, loadPokemonNames, nameScore } from './api/pokemon.js';
 import { rankByImage } from './match.js';
 import { searchMtg, mtgBySetNumber } from './api/mtg.js';
 
-let workerPromise = null;
+// Two readers so the name and the number are read at the same time.
+const workers = { text: null, digits: null };
 
 function loadScript(src) {
   return new Promise((res, rej) => {
@@ -15,25 +16,31 @@ function loadScript(src) {
   });
 }
 
-export function getOcr() {
-  if (!workerPromise) {
-    workerPromise = (async () => {
+export function getOcr(kind = 'text') {
+  if (!workers[kind]) {
+    workers[kind] = (async () => {
       await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
       const w = await window.Tesseract.createWorker('eng');
-      await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+      await w.setParameters(kind === 'digits'
+        ? { tessedit_pageseg_mode: '11', tessedit_char_whitelist: '0123456789/' }
+        : { tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
       return w;
-    })().catch(e => { workerPromise = null; throw e; });
+    })().catch(e => { workers[kind] = null; throw e; });
   }
-  return workerPromise;
+  return workers[kind];
 }
 
-async function ocr(canvas, { digits = false, psm } = {}) {
-  const w = await getOcr();
-  await w.setParameters({
-    tessedit_pageseg_mode: String(psm || (digits ? 7 : 6)),
-    tessedit_char_whitelist: digits ? '0123456789/' : '',
+// Each reader handles one image at a time; queue per reader.
+const queues = { text: Promise.resolve(), digits: Promise.resolve() };
+function ocr(canvas, { digits = false, psm } = {}) {
+  const kind = digits ? 'digits' : 'text';
+  const job = queues[kind].then(async () => {
+    const w = await getOcr(kind);
+    if (!digits) await w.setParameters({ tessedit_pageseg_mode: String(psm || 6) });
+    return (await w.recognize(canvas)).data.text || '';
   });
-  return (await w.recognize(canvas)).data.text || '';
+  queues[kind] = job.catch(() => {});
+  return job;
 }
 
 // Map the on-screen card frame to video pixels (video uses object-fit: cover).
@@ -125,15 +132,9 @@ export function parseMtg(top, bottom) {
 export async function recognize(card, game) {
   if (game === 'pokemon') {
     loadPokemonNames();
-    const top = await ocr(band(card, 0.03, 0.02, 0.94, 0.16, 2), { psm: 11 });
-    // Number: sparse read of each bottom corner (old cards print it bottom-right, new ones bottom-left).
-    let bottom = '', m = null;
-    for (const [x, w] of [[0.5, 0.49], [0.01, 0.5]]) {
-      const t = await ocr(band(card, x, 0.82, w, 0.17, 3), { digits: true, psm: 11 });
-      bottom += t + '\n';
-      m = t.match(/(\d{1,3})\s*\/\s*(\d{2,3})/);
-      if (m) break;
-    }
+    // Name and number are read in parallel.
+    const [top, num] = await Promise.all([ocr(band(card, 0.03, 0.02, 0.94, 0.16, 2), { psm: 11 }), readPokeNumber(card)]);
+    const bottom = num.raw, m = num.m;
     const lines = nameLines(top);
     const read = { name: lines[0] || '', number: m ? m[1] : null, setTotal: m ? Number(m[2]) : null };
     const res = await identifyPokemon({ lines, number: read.number, setTotal: read.setTotal, scanCanvas: card, rankByImage }).catch(e => { console.warn(e); return { candidates: [], confident: false }; });
@@ -142,8 +143,8 @@ export async function recognize(card, game) {
   }
   const topBand = band(card, 0.04, 0.025, 0.8, 0.1, 2.5);
   const botBand = band(card, 0.02, 0.88, 0.6, 0.1, 3);
-  const top = await ocr(topBand);
-  const bottom = (await ocr(botBand, { psm: 11 })) + '\n' + (await ocr(botBand, { digits: true, psm: 11 }));
+  const [top, b1, b2] = await Promise.all([ocr(topBand), ocr(botBand, { psm: 11 }), ocr(botBand, { digits: true })]);
+  const bottom = b1 + '\n' + b2;
   const read = parseMtg(top, bottom);
   let candidates = [];
   if (read.set && read.number) {
@@ -170,6 +171,59 @@ export async function recognize(card, game) {
   }
   const confident = candidates.length === 1 || !!(read.set && read.number && candidates[0]?.setCode === read.set && String(candidates[0]?.number) === String(read.number));
   return { read, raw: { top, bottom }, candidates: candidates.slice(0, 24), confident };
+}
+
+// Number: sparse read of each bottom corner (old cards print it bottom-right, new ones bottom-left).
+async function readPokeNumber(card) {
+  let raw = '', m = null;
+  for (const [x, w] of [[0.5, 0.49], [0.01, 0.5]]) {
+    const t = await ocr(band(card, x, 0.82, w, 0.17, 3), { digits: true });
+    raw += t + '\n';
+    m = t.match(/(\d{1,3})\s*\/\s*(\d{2,3})/);
+    if (m) break;
+  }
+  return { raw, m };
+}
+
+const unpad = n => String(n ?? '').trim().replace(/^0+(?=\d)/, '').toLowerCase();
+
+// Set lock: the pile is from one set, so the card number alone finds the card (one quick read,
+// no lookups). Falls back to the name, matched only against that set's cards.
+// entry = cached set {set, cards} from sets.js.
+export async function recognizeInSet(card, game, entry) {
+  const cards = entry.cards;
+  let number = null, raw = '';
+  if (game === 'pokemon') {
+    const r = await readPokeNumber(card);
+    raw = r.raw;
+    if (r.m) number = r.m[1];
+    else {
+      // No "/total" visible (some promos/secret layouts): take any number that exists in this set.
+      const nums = (r.raw.match(/\d{1,3}/g) || []).filter(n => cards.some(c => unpad(c.number) === unpad(n)));
+      if (nums.length === 1) number = nums[0];
+    }
+  } else {
+    const bot = band(card, 0.02, 0.88, 0.6, 0.1, 3);
+    raw = await ocr(bot, { digits: true });
+    number = parseMtg('', raw).number;
+  }
+  let hits = number ? cards.filter(c => unpad(c.number) === unpad(number)) : [];
+  let name = hits[0]?.name || '';
+  if (!hits.length) {
+    const top = await ocr(game === 'pokemon' ? band(card, 0.03, 0.02, 0.94, 0.16, 2) : band(card, 0.04, 0.025, 0.8, 0.1, 2.5), { psm: game === 'pokemon' ? 11 : 6 });
+    const lines = game === 'pokemon' ? nameLines(top) : [parseMtg(top, '').name];
+    const scored = cards.map(c => ({ c, s: Math.max(0, ...lines.map(l => nameScore(l, c.name))) })).filter(x => x.s >= 0.6).sort((a, b) => b.s - a.s);
+    if (scored.length) {
+      name = scored[0].c.name;
+      hits = scored.filter(x => x.c.name === name).map(x => x.c);
+    }
+  }
+  if (hits.length > 1) {
+    // Same name more than once in the set (e.g. regular + full art): the picture decides.
+    const ranked = await rankByImage(card, hits, c => c.image).catch(() => null);
+    if (ranked?.length) hits = ranked.map(r => r.item);
+  }
+  return { read: { name, number }, raw: { bottom: raw }, candidates: hits.slice(0, 8), confident: hits.length === 1 || (!!number && hits.length > 0) };
 }
 
 /* ---------- auto-scan helpers ---------- */

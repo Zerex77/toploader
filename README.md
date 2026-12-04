@@ -116,3 +116,11 @@ matches, best guesses and misses before anything is added. Code: `js/importer.js
   mass land denial, extra turns, two-card combos via Commander Spellbook through `POST /bracket` on the feeds
   server), a 1–10 power estimate, mana curve, types, roles and Commander legality. Pokémon decks get a meta tier
   from Limitless, deck makeup and Standard legality. The Cloudflare worker does not have `/bracket` yet.
+
+## Bulk scanning (v1.8)
+
+Scanner → **Bulk**: every card goes into a tray (no pop-ups); duplicates stack; unsure reads are flagged
+(tap to fix); unreadable cards are saved with their photo. **Review** adds the pile to a binder with one condition.
+**Set lock** (suggested after 3 cards from the same set) reads only the card number and matches it against the
+set's card list on the device. The name and number are read in parallel by two OCR workers.
+The **Reverse / Foil** chip applies that finish to the next cards scanned.
