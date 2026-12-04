@@ -80,6 +80,23 @@ export async function mtgSets() {
   return r?.data || [];
 }
 
+// Every paper printing in a set (collector numbers in order).
+export async function mtgSetCards(code, onProgress) {
+  const q = encodeURIComponent(`e:${code} game:paper`);
+  let url = `/cards/search?q=${q}&unique=prints&order=set&dir=asc`;
+  const out = [];
+  let total = null;
+  while (url) {
+    const page = await get(url);
+    if (!page) break;
+    total ??= page.total_cards;
+    out.push(...page.data.map(normMtg));
+    onProgress?.(out.length, total || out.length);
+    url = page.has_more ? page.next_page.replace(BASE, '') : null;
+  }
+  return out;
+}
+
 export function normMtg(c) {
   const p = c.prices || {};
   const variants = [];
@@ -93,7 +110,10 @@ export function normMtg(c) {
     set: c.set_name, setCode: (c.set || '').toUpperCase(), number: c.collector_number, rarity: c.rarity,
     released: c.released_at, type: c.type_line, colors: c.color_identity, cmc: c.cmc,
     image: img.normal || img.small, imageLarge: img.large || img.normal,
-    legalCommander: c.legalities?.commander === 'legal', isCommander: /Legendary.*Creature|can be your commander/i.test((c.type_line || '') + ' ' + (c.oracle_text || '')),
+    legalCommander: c.legalities?.commander === 'legal', cmdLegality: c.legalities?.commander || null,
+    gameChanger: !!c.game_changer, manaCost: c.mana_cost || c.card_faces?.[0]?.mana_cost || '',
+    oracle: (c.oracle_text ?? (c.card_faces || []).map(f => f.oracle_text).join('\n')) || '',
+    produced: c.produced_mana || null, cmcValue: c.cmc, isCommander: /Legendary.*Creature|can be your commander/i.test((c.type_line || '') + ' ' + (c.oracle_text || '')),
     variants, trend: null,
     buy: [
       pu.tcgplayer && { name: 'TCGplayer', url: pu.tcgplayer },

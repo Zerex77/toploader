@@ -6,6 +6,7 @@
 //   GET /edhrec/average/:slug         EDHREC average deck for a commander
 //   GET /import?url=                  import a Moxfield or Archidekt deck link
 //   GET /pokemon/meta                 current Pokémon TCG meta decks (Limitless)
+//   POST /bracket                    Commander bracket data via Commander Spellbook (Game Changers, combos…)
 //   GET /snapshot                     daily price snapshot (pg_cron calls this; runs once per day)
 // Deployed with verify_jwt = true: callers send the project anon key (the app and pg_cron do).
 
@@ -29,7 +30,7 @@ Deno.serve(async (req: Request) => {
   if (hit && Date.now() - hit.t < TTL) return cors(new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Cache': 'hit' } }));
   let res: Response;
   try {
-    res = await route(url, env);
+    res = await route(url, env, req);
   } catch (e) {
     res = json({ error: String((e as Error).message || e) }, 502);
   }
@@ -52,7 +53,7 @@ const FEEDS = [
 
 const UA = 'Toploader/1.0 (personal card collection app)';
 
-async function route(url, env) {
+async function route(url, env, req) {
   const p = url.pathname.replace(/^.*\/toploader-feeds/, '').replace(/\/+$/, '');
   if (p === '' || p === '/') return json({ ok: true, routes: ['/news', '/edhrec/commanders', '/edhrec/average/:slug', '/import?url=', '/pokemon/meta'] });
   if (p === '/news') return json(await news());
@@ -61,6 +62,7 @@ async function route(url, env) {
   if (p === '/import') return json(await importDeck(url.searchParams.get('url') || ''));
   if (p === '/pokemon/meta') return json(await pokemonMeta());
   if (p === '/snapshot') return json(await snapshotPrices(env));
+  if (p === '/bracket' && req.method === 'POST') return json(await bracket(await req.json()));
   return json({ error: 'Not found' }, 404);
 }
 
@@ -254,6 +256,31 @@ async function snapshotPrices(env) {
   return { cards: keys.length, rows: rows.length, day };
 }
 
+/* ---------------- commander bracket ---------------- */
+
+// body: {commanders: [name], main: [{card, quantity}]}
+async function bracket(body) {
+  const commanders = (body.commanders || []).slice(0, 4).map(n => ({ card: String(n).slice(0, 200) }));
+  const main = (body.main || []).slice(0, 250).map(c => ({ card: String(c.card).slice(0, 200), quantity: Math.max(1, Math.min(99, c.quantity | 0 || 1)) }));
+  const res = await fetch('https://backend.commanderspellbook.com/estimate-bracket', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA }, body: JSON.stringify({ commanders, main }),
+  });
+  if (!res.ok) throw new Error(`Commander Spellbook ${res.status}`);
+  const d = await res.json();
+  return {
+    tag: d.bracketTag,
+    cards: (d.cards || []).filter(c => c.banned || c.gameChanger || c.massLandDenial || c.extraTurn)
+      .map(c => ({ name: c.card?.name, banned: !!c.banned, gameChanger: !!c.gameChanger, massLandDenial: !!c.massLandDenial, extraTurn: !!c.extraTurn })),
+    combos: (d.combos || []).filter(c => c.relevant !== false).slice(0, 30).map(c => ({
+      id: c.combo?.id,
+      cards: (c.combo?.uses || []).map(u => u.card?.name),
+      produces: (c.combo?.produces || []).map(f => f.feature?.name).slice(0, 4),
+      twoCard: !!c.definitelyTwoCard, maybeTwoCard: !!c.arguablyTwoCard, speed: c.speed ?? null,
+      lock: !!c.lock, extraTurn: !!c.extraTurn, massLandDenial: !!c.massLandDenial,
+    })),
+  };
+}
+
 /* ---------------- helpers ---------------- */
 
 function json(data, status = 200) {
@@ -263,7 +290,7 @@ function json(data, status = 200) {
 function cors(res) {
   const r = new Response(res.body, res);
   r.headers.set('Access-Control-Allow-Origin', Deno.env.get('ALLOWED_ORIGIN') || '*');
-  r.headers.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  r.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   r.headers.set('Access-Control-Allow-Headers', 'authorization, apikey, content-type, x-client-info');
   r.headers.set('Vary', 'Origin');
   return r;

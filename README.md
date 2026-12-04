@@ -104,3 +104,15 @@ Archidekt, Deckbox, Dragon Shield or Delver Lens (other CSVs with a name column 
 or a pasted card list. Columns are detected automatically; each line is matched against Scryfall
 (by Scryfall ID, then set + number, then name) or TCGdex (name + number + set). You review
 matches, best guesses and misses before anything is added. Code: `js/importer.js`, `js/views/import.js`.
+
+## Wishlist, sets and deck power (v1.7)
+
+- **Storage** is IndexedDB (moved automatically from localStorage on first launch), so large collections fit.
+- **Wishlist**: ♡ Want on any card page, "Want missing" on decks and sets. A target price shows a price alert on
+  Home (and a notification, if turned on) when the card hits it. Wishlist cards are priced by the daily snapshot too.
+- **Sets** (Binder → Sets): completion for every set you own cards from or track — Set, + Secrets, and Master
+  (every finish) modes, cost to finish, want-missing. Code: `js/sets.js`, `js/views/sets.js`, `js/views/set.js`.
+- **Deck power** (`js/power.js`): Commander bracket per the official Commander Brackets rules (Game Changers,
+  mass land denial, extra turns, two-card combos via Commander Spellbook through `POST /bracket` on the feeds
+  server), a 1–10 power estimate, mana curve, types, roles and Commander legality. Pokémon decks get a meta tier
+  from Limitless, deck makeup and Standard legality. The Cloudflare worker does not have `/bracket` yet.

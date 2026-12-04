@@ -78,18 +78,12 @@ export async function priceDeck(deck, onProgress) {
   if (deck.game === 'mtg') {
     const ids = names.map(c => (c.set && c.number ? { set: c.set.toLowerCase(), collector_number: c.number } : { name: c.name.split(' // ')[0] }));
     const { found } = await mtgCollection(ids);
-    for (const card of found) {
-      const price = Math.min(...card.variants.map(v => v.market).filter(v => v != null));
-      out[norm(card.name)] = { name: card.name, price: isFinite(price) ? price : null, image: card.image, key: card.key, buy: card.buy?.[0]?.url };
-    }
+    for (const card of found) out[norm(card.name)] = mtgInfo(card);
     // Retry by name for any set/number lookups that missed.
     const missed = names.filter(c => !out[norm(c.name)]);
     if (missed.length) {
       const { found: again } = await mtgCollection(missed.map(c => ({ name: c.name.split(' // ')[0] })));
-      for (const card of again) {
-        const price = Math.min(...card.variants.map(v => v.market).filter(v => v != null));
-        out[norm(card.name)] = { name: card.name, price: isFinite(price) ? price : null, image: card.image, key: card.key, buy: card.buy?.[0]?.url };
-      }
+      for (const card of again) out[norm(card.name)] = mtgInfo(card);
     }
   } else {
     let n = 0;
@@ -98,15 +92,49 @@ export async function priceDeck(deck, onProgress) {
       const pool = res.length ? res : await searchPokemon(c.name).catch(() => []);
       // Cheapest printing with a price.
       let best = null;
-      for (const card of pool) {
-        if (norm(card.name) !== norm(c.name)) continue;
+      const same = pool.filter(card => norm(card.name) === norm(c.name));
+      for (const card of same) {
         for (const v of card.variants) if (v.market != null && (!best || v.market < best.price)) best = { name: card.name, price: v.market, image: card.image, key: card.key, buy: card.buy?.[0]?.url };
       }
+      const ref = same[0];
+      if (!best && ref) best = { name: ref.name, price: null, image: ref.image, key: ref.key };
+      if (best && ref) Object.assign(best, {
+        cat: ref.category || null, stage: ref.stage || null, tt: ref.trainerType || null, et: ref.energyType || null,
+        // Legal in Standard if any printing with this name is.
+        std: same.some(x => x.legal?.standard) ? true : same.some(x => x.legal) ? false : null,
+        ace: same.some(x => /ace spec/i.test(x.rarity || '')), radiant: /^radiant /i.test(ref.name),
+      });
       if (best) out[norm(c.name)] = best;
       onProgress?.(++n, names.length);
     }
   }
   return out;
+}
+
+// What a deck analysis needs to know about an MTG card.
+function mtgInfo(card) {
+  const price = Math.min(...card.variants.map(v => v.market).filter(v => v != null));
+  return {
+    name: card.name, price: isFinite(price) ? price : null, image: card.image, key: card.key, buy: card.buy?.[0]?.url,
+    t: card.type || '', cmc: card.cmcValue ?? card.cmc ?? 0, ci: card.colors || [], gc: !!card.gameChanger, leg: card.cmdLegality || null,
+    roles: roles(card), any: /a deck can have any number of cards named/i.test(card.oracle || ''),
+  };
+}
+
+const FAST_MANA = new Set(['sol ring', 'mana crypt', 'mana vault', 'chrome mox', 'mox diamond', 'mox opal', 'mox amber', 'jeweled lotus', 'lotus petal', 'grim monolith', 'ancient tomb', 'dark ritual', 'cabal ritual', 'simian spirit guide', 'elvish spirit guide', 'lion\'s eye diamond', 'mana drain', 'everflowing chalice', 'arcane signet', 'fellwar stone', 'mox of opal', 'gemstone caverns', 'carpet of flowers', 'culling the weak', 'rite of flame', 'pyretic ritual', 'desperate ritual', 'springleaf drum']);
+
+// Rough card roles from rules text.
+function roles(card) {
+  const o = (card.oracle || '').toLowerCase(), t = (card.type || '').toLowerCase(), r = [];
+  const land = /\bland\b/.test(t);
+  if (FAST_MANA.has(card.name.toLowerCase().split(' // ')[0])) r.push('fast');
+  if (!land && (card.produced?.length || /search your library for (a|an|up to \w+) (basic )?(land|forest|plains|island|swamp|mountain)/.test(o) || /add \{[wubrgc]\}/.test(o))) r.push('ramp');
+  if (/draw (a|two|three|four|x|that many|\w+) cards?|draws? cards? equal/.test(o)) r.push('draw');
+  if (/(destroy|exile) target|deals? (\d+|x) damage to (any target|target creature|target planeswalker)|return target (creature|nonland permanent|permanent)[^.]*to (its|their) owner'?s hand|counter target/.test(o)) r.push('removal');
+  if (/(destroy|exile) all (creatures|nonland permanents|other creatures|artifacts|enchantments)|each creature gets -|all creatures get -|deals? \w+ damage to each creature/.test(o)) r.push('wipe');
+  if (/search your library for (a|an|up to (one|two)) (card|creature|instant|sorcery|artifact|enchantment|planeswalker|legendary)/.test(o) && !/basic land/.test(o)) r.push('tutor');
+  if (/counter target/.test(o)) r.push('counter');
+  return r;
 }
 
 export function tcgplayerMassEntry(lines, game) {

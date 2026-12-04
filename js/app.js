@@ -1,6 +1,6 @@
 // Toploader app entry: routing, tab bar, sync indicator, background price refresh.
 import { $, $$, toast } from './ui.js';
-import { on, initSync, sync, state } from './store.js';
+import { on, initSync, sync, state, init, save } from './store.js';
 import { needsRefresh, refreshPrices } from './api/cards.js';
 import { onAuthChange, supaEnabled } from './supa.js';
 import { startSync } from './store.js';
@@ -14,6 +14,9 @@ const routes = {
   decks: () => import('./views/decks.js'),
   deck: () => import('./views/deck.js'),
   news: () => import('./views/news.js'),
+  wishlist: () => import('./views/wishlist.js'),
+  sets: () => import('./views/sets.js'),
+  set: () => import('./views/set.js'),
 };
 
 let current = null; // {name, mod}
@@ -26,7 +29,7 @@ async function route() {
   const param = rest.map(decodeURIComponent).join('/');
   const load = routes[name] || routes.home;
   current?.mod?.leave?.();
-  const tab = { card: 'collection', deck: 'decks' }[name] || name;
+  const tab = { card: 'collection', deck: 'decks', wishlist: 'collection', sets: 'collection', set: 'collection' }[name] || name;
   $$('.tabbar a').forEach(a => a.classList.toggle('active', a.dataset.tab === tab));
   const view = $('#view');
   try {
@@ -57,6 +60,8 @@ function updateSyncDot() {
 }
 
 async function boot() {
+  await init();
+  window.toploader = { state, save }; // handy for debugging from the console
   window.addEventListener('hashchange', route);
   $('#account-btn').addEventListener('click', openAccount);
   updateSyncDot();

@@ -1,0 +1,57 @@
+// Wishlist: cards you want, current prices, target-price alerts, buy everything at once.
+import { esc, money, toast, confirmBox } from '../ui.js';
+import { wants, wantPrice, card as cached, isOwned, removeWant, priceAlerts } from '../store.js';
+import { fetchMissingWants } from '../api/cards.js';
+import { tcgplayerMassEntry } from '../decklist.js';
+import { openWantSheet } from './want.js';
+import { binderNav } from './binder-nav.js';
+
+let root, game = 'all';
+
+export function render(el) {
+  root = el;
+  draw();
+  fetchMissingWants().catch(() => {});
+}
+export function refresh() { if (root?.isConnected) draw(); }
+
+function draw() {
+  const all = wants();
+  const list = all.filter(w => game === 'all' || w.game === game)
+    .map(w => ({ w, price: wantPrice(w), owned: isOwned(w.key) }))
+    .sort((a, b) => (b.price != null && b.w.target != null && b.price <= b.w.target) - (a.price != null && a.w.target != null && a.price <= a.w.target) || (b.price ?? 0) - (a.price ?? 0));
+  const total = list.reduce((s, x) => s + (x.price ?? 0), 0);
+  const hits = priceAlerts().length;
+  const notif = typeof Notification !== 'undefined' && Notification.permission === 'default' && all.some(w => w.target != null);
+  root.innerHTML = `
+    ${binderNav('wishlist')}
+    <div class="row"><h1>Wishlist</h1></div>
+    <p class="sub">${all.length ? `${list.length} cards · ${money(total)}${hits ? ` · <span style="color:var(--up)">${hits} at target</span>` : ''}` : ''}</p>
+    ${all.length ? `<div class="seg" id="w-game" style="margin:4px 0 12px">${['all', 'pokemon', 'mtg'].map(g => `<button data-g="${g}" class="${game === g ? 'on' : ''}">${{ all: 'All', pokemon: 'Pokémon', mtg: 'MTG' }[g]}</button>`).join('')}</div>` : ''}
+    ${notif ? '<button class="btn sm" id="w-notif" style="margin-bottom:10px">Turn on price-drop notifications</button>' : ''}
+    <div id="w-out">${list.length ? `<div class="list">${list.map(row).join('')}</div>` : `<div class="empty"><b>Nothing on your wishlist</b>Tap ♡ Want on any card, or add a deck's missing cards.</div>`}</div>
+    ${list.length ? `<div class="row wrap" style="margin-top:14px">
+      ${['pokemon', 'mtg'].filter(g => list.some(x => x.w.game === g && !x.owned)).map(g => `<a class="btn" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(list.filter(x => x.w.game === g && !x.owned).map(x => ({ name: x.w.name, qty: 1 })), g))}">Buy ${g === 'mtg' ? 'MTG' : 'Pokémon'} list ↗</a>`).join('')}
+      ${list.some(x => x.owned) ? '<button class="btn" id="w-clean">Remove ones you own</button>' : ''}</div>` : ''}`;
+  root.querySelector('#w-game')?.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { game = b.dataset.g; draw(); } });
+  root.querySelector('#w-notif')?.addEventListener('click', async () => { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Notifications on' : 'Notifications blocked'); draw(); });
+  root.querySelector('#w-clean')?.addEventListener('click', async () => {
+    const owned = list.filter(x => x.owned);
+    if (await confirmBox(`Remove ${owned.length} card${owned.length > 1 ? 's' : ''} you now own?`, 'Remove')) owned.forEach(x => removeWant(x.w.key));
+  });
+  root.querySelectorAll('[data-edit]').forEach(b => b.onclick = e => {
+    e.preventDefault();
+    const w = wants().find(x => x.key === b.dataset.edit);
+    openWantSheet(cached(w.key) || { ...w, variants: [] });
+  });
+}
+
+function row({ w, price, owned }) {
+  const hit = price != null && w.target != null && price <= w.target;
+  return `<a class="li" href="#/card/${encodeURIComponent(w.key)}">
+    <img class="thumb" loading="lazy" src="${esc(w.image || cached(w.key)?.image || '')}" alt="">
+    <div class="grow"><div class="t">${esc(w.name)}${owned ? ' <span class="chip" style="padding:1px 5px">owned</span>' : ''}</div>
+      <div class="s">${esc(w.set || '')}${w.number ? ' · #' + esc(w.number) : ''}${w.target != null ? ` · target ${money(w.target)}` : ''}</div></div>
+    <div class="v" style="${hit ? 'color:var(--up)' : ''}">${price != null ? money(price) : '<span class="muted">…</span>'}${hit ? '<small>at target</small>' : ''}</div>
+    <button class="btn sm" data-edit="${esc(w.key)}" aria-label="Edit">⋯</button></a>`;
+}

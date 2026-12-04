@@ -1,4 +1,5 @@
 // Decks hub: my decks, new/import, popular Commander decks, Pokémon meta decks.
+import { analyzeMtg, deckHash } from '../power.js';
 import { esc, money, modal, toast } from '../ui.js';
 import { decks, putRecord } from '../store.js';
 import { parseDecklist, coverage } from '../decklist.js';
@@ -39,7 +40,7 @@ function drawMine() {
     return `<a class="li" href="#/deck/${encodeURIComponent(d.id)}">
       ${d.image ? `<img class="thumb" src="${esc(d.image)}" alt="">` : ''}
       <div class="grow"><div class="t">${esc(d.name)}</div>
-        <div class="s">${d.game === 'pokemon' ? 'Pokémon' : 'MTG'} · ${cv.have}/${cv.total} owned${d.priced ? ` · ${money(cv.missingCost)} to finish` : ''}</div>
+        <div class="s">${d.game === 'mtg' && d.priced && d.sb?.hash === deckHash(d) ? `B${analyzeMtg(d, d.sb).bracket} · ` : d.game === 'pokemon' ? 'Pokémon · ' : 'MTG · '}${cv.have}/${cv.total} owned${d.priced ? ` · ${money(cv.missingCost)} to finish` : ''}</div>
         <div class="progress" style="margin-top:6px"><i style="width:${(cv.pct * 100).toFixed(0)}%"></i></div></div>
       <div class="v">${(cv.pct * 100).toFixed(0)}%</div></a>`;
   }).join('')}</div>`;

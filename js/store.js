@@ -10,33 +10,70 @@ import { uid, today } from './ui.js';
 const KEY = 'toploader:v1';
 const listeners = new Set();
 
-const blank = () => ({ records: {}, cards: {}, hist: {}, meta: { lastPull: null, lastRefresh: null }, settings: { game: 'all', sort: 'value', view: 'grid' } });
+const blank = () => ({ records: {}, cards: {}, hist: {}, meta: { lastPull: null, lastRefresh: null, alertsSeen: {} }, settings: { game: 'all', sort: 'value', view: 'grid' } });
 
-export const state = load();
+// Saved in IndexedDB (hundreds of MB available) instead of localStorage (about 5 MB),
+// so big imported collections fit. init() must finish before the app renders.
+export const state = blank();
 
-function load() {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return blank();
-    return { ...blank(), ...JSON.parse(raw) };
-  } catch {
-    return blank();
+const DB_NAME = 'toploader', DB_STORE = 'kv';
+let dbp = null;
+function db() {
+  if (!dbp) dbp = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(DB_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbp;
+}
+async function idb(mode, fn) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction(DB_STORE, mode);
+    const r = fn(tx.objectStore(DB_STORE));
+    tx.oncomplete = () => resolve(r?.result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+let useIdb = typeof indexedDB !== 'undefined';
+
+export async function init() {
+  let data = null, fromLocal = false;
+  if (useIdb) {
+    try { data = await idb('readonly', st => st.get(KEY)); } catch (e) { console.warn('IndexedDB unavailable', e); useIdb = false; }
   }
+  if (!data) {
+    try { const raw = localStorage.getItem(KEY); if (raw) { data = JSON.parse(raw); fromLocal = true; } } catch {}
+  }
+  if (data) Object.assign(state, blank(), data, { settings: { ...blank().settings, ...(data.settings || {}) } });
+  if (fromLocal && useIdb) {
+    // One-time move out of localStorage.
+    try { await idb('readwrite', st => st.put(JSON.parse(JSON.stringify(state)), KEY)); localStorage.removeItem(KEY); } catch (e) { console.warn(e); }
+  }
+  navigator.storage?.persist?.().catch(() => {});
+  addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 }
 
 let saveTimer;
 export function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(state));
-    } catch (e) {
-      // Storage full: drop the oldest cached card data and retry once.
-      const keys = Object.keys(state.cards).sort((a, b) => (state.cards[a].fetchedAt || '').localeCompare(state.cards[b].fetchedAt || ''));
-      keys.slice(0, Math.ceil(keys.length / 2)).forEach(k => { if (!isOwned(k)) delete state.cards[k]; });
-      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { console.error('Storage full', e); }
-    }
-  }, 150);
+  saveTimer = setTimeout(flush, 300);
+}
+
+function flush() {
+  clearTimeout(saveTimer);
+  if (useIdb) {
+    idb('readwrite', st => st.put(state, KEY)).catch(e => { console.error('Save failed', e); });
+    return;
+  }
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {
+    // Storage full: drop cached data for cards you don't own and retry once.
+    for (const k of Object.keys(state.cards)) if (!isOwned(k) && !isWanted(k)) delete state.cards[k];
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { console.error('Storage full', e); }
+  }
 }
 
 export function on(fn) { listeners.add(fn); return () => listeners.delete(fn); }
@@ -79,6 +116,9 @@ export function deleteRecord(id) {
 export const items = () => records('item').map(r => r.data);
 export const decks = () => records('deck').map(r => r.data);
 export const isOwned = key => items().some(i => i.key === key);
+export const wants = () => records('want').map(r => r.data);
+export const wantFor = key => wants().find(w => w.key === key) || null;
+export const isWanted = key => !!wantFor(key);
 
 export function addItem(card, opts = {}) {
   // Merge with an identical existing entry (same printing, finish, condition, grade, binder).
@@ -93,6 +133,42 @@ export function addItem(card, opts = {}) {
     paid: opts.paid ?? null, value: opts.value ?? null, binder: opts.binder || '', notes: opts.notes || '',
     addedAt: new Date().toISOString(),
   });
+}
+
+/* ---------- wishlist ---------- */
+
+// Want a card, optionally with a target price that triggers an alert.
+export function addWant(c, { finish = null, target = null, note = '', source = '' } = {}) {
+  if (c.variants) cacheCard(c);
+  const cur = wantFor(c.key);
+  const data = {
+    ...(cur || {}), key: c.key, game: c.game, cardId: c.cardId || c.id || c.key.split(':').slice(1).join(':'), name: c.name,
+    set: c.set || cur?.set || '', number: c.number || cur?.number || '', image: c.image || cur?.image || '',
+    finish: finish ?? cur?.finish ?? null, target: target ?? cur?.target ?? null, note: note || cur?.note || '',
+    source: source || cur?.source || '', addedAt: cur?.addedAt || new Date().toISOString(),
+  };
+  return putRecord('want', data, cur?.id);
+}
+export function removeWant(key) { const w = wantFor(key); if (w) deleteRecord(w.id); }
+
+// Current price of a wanted card (its chosen finish, else the cheapest priced finish).
+export function wantPrice(w) {
+  const c = card(w.key);
+  if (!c?.variants?.length) return null;
+  if (w.finish) return priceFor(c, w.finish);
+  const ps = c.variants.map(v => v.market).filter(v => v != null);
+  return ps.length ? Math.min(...ps) : null;
+}
+
+// Wanted cards at or under their target price that haven't been dismissed at this price.
+export function priceAlerts() {
+  const seen = state.meta.alertsSeen || {};
+  return wants().filter(w => w.target != null).map(w => ({ w, price: wantPrice(w) }))
+    .filter(({ w, price }) => price != null && price <= w.target && !(seen[w.key] != null && price >= seen[w.key]));
+}
+export function dismissAlert(key, price) {
+  (state.meta.alertsSeen ||= {})[key] = price;
+  save(); emit();
 }
 
 export function defaultFinish(card) {

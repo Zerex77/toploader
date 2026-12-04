@@ -4,7 +4,7 @@
 create table if not exists public.toploader_records (
   user_id    uuid not null references auth.users(id) on delete cascade,
   id         text not null,
-  kind       text not null check (kind in ('item', 'deck', 'snap')),
+  kind       text not null check (kind in ('item', 'deck', 'snap', 'want', 'set')),
   data       jsonb not null,
   updated_at timestamptz not null default now(),
   deleted    boolean not null default false,
@@ -46,5 +46,5 @@ create policy "signed-in users add prices" on public.toploader_prices for insert
 create or replace view public.toploader_tracked_cards with (security_invoker = true) as
   select distinct data->>'key' as card_key
   from public.toploader_records
-  where kind = 'item' and not deleted and data ? 'key';
+  where kind in ('item', 'want') and not deleted and data ? 'key';
 revoke all on public.toploader_tracked_cards from anon, authenticated;

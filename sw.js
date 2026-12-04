@@ -1,10 +1,10 @@
 // Offline shell cache. Bump VERSION after deploying changes so phones pick them up.
-const VERSION = 'toploader-v9';
+const VERSION = 'toploader-v10';
 const SHELL = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   'js/app.js', 'js/config.js', 'js/ui.js', 'js/store.js', 'js/supa.js', 'js/scanner.js', 'js/decklist.js',
   'js/api/cards.js', 'js/api/pokemon.js', 'js/api/mtg.js', 'js/api/feeds.js',
   'js/views/home.js', 'js/views/collection.js', 'js/views/card.js', 'js/views/scan.js', 'js/views/add.js',
-  'js/views/decks.js', 'js/views/deck.js', 'js/views/news.js', 'js/views/account.js', 'js/match.js', 'js/scanstate.js', 'js/importer.js', 'js/views/import.js'];
+  'js/views/decks.js', 'js/views/deck.js', 'js/views/news.js', 'js/views/account.js', 'js/match.js', 'js/scanstate.js', 'js/importer.js', 'js/views/import.js', 'js/power.js', 'js/sets.js', 'js/views/want.js', 'js/views/wishlist.js', 'js/views/binder-nav.js', 'js/views/sets.js', 'js/views/set.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

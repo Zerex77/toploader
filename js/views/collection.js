@@ -3,6 +3,7 @@ import { esc, money, searchIcon, debounce } from '../ui.js';
 import { items, unitValue, itemTotal, state, save } from '../store.js';
 import { openSearch, binders } from './add.js';
 import { openImport } from './import.js';
+import { binderNav } from './binder-nav.js';
 import { tile } from './home.js';
 import { finishLabel } from '../api/cards.js';
 
@@ -12,7 +13,8 @@ export function render(el) {
   root = el;
   const st = state.settings;
   root.innerHTML = `
-    <div class="row"><h1>Collection</h1><span class="spacer"></span><button class="btn" id="c-import">Import</button><button class="btn primary" id="c-add">+ Add card</button></div>
+    ${binderNav('cards')}
+    <div class="row"><h1>Binder</h1><span class="spacer"></span><button class="btn" id="c-import">Import</button><button class="btn primary" id="c-add">+ Add card</button></div>
     <p class="sub" id="c-sum"></p>
     <div class="search">${searchIcon}<input class="input" id="c-q" placeholder="Filter by name, set or number" value="${esc(q)}"></div>
     <div class="row wrap" style="margin:10px 0">

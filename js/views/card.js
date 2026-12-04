@@ -1,11 +1,12 @@
 // Card detail: art, prices per finish, value history, your copies, where to buy.
 import { esc, money, pct, sparkline, gameChip } from '../ui.js';
-import { card as cached, cacheCard, items, unitValue, itemTotal, localHistory, serverHistory } from '../store.js';
+import { card as cached, cacheCard, wantFor, items, unitValue, itemTotal, localHistory, serverHistory } from '../store.js';
 import { pokemonByIds } from '../api/pokemon.js';
 import { mtgCollection } from '../api/mtg.js';
 import { finishLabel } from '../api/cards.js';
 import { openAddSheet, openEditItem, resultRow } from './add.js';
 import { takeScanResult } from '../scanstate.js';
+import { openWantSheet } from './want.js';
 import { modal } from '../ui.js';
 
 let root, key, finish, remote = [];
@@ -53,7 +54,7 @@ function drawChart() {
   const first = h[0], last = h[h.length - 1];
   root.querySelector('#d-chart-cap').innerHTML = h.length >= 2
     ? `${esc(first.d)} → ${esc(last.d)} · <span class="delta ${last.v >= first.v ? 'up' : 'down'}">${pct((last.v - first.v) / first.v)}</span> · low ${money(Math.min(...h.map(p => p.v)))} · high ${money(Math.max(...h.map(p => p.v)))}`
-    : 'Toploader records this price every day it is checked, so the chart fills in over time.';
+    : '';
 }
 
 function draw() {
@@ -90,13 +91,15 @@ function draw() {
           <div class="grow"><div class="t">${esc(finishLabel(i.game, i.finish))} · ${esc(i.condition || 'NM')}${i.grade ? ' · ' + esc(i.grade) : ''} <span class="muted">×${i.qty}</span></div>
           <div class="s">${i.binder ? esc(i.binder) + ' · ' : ''}${i.paid != null ? 'paid ' + money(i.paid) + ' each' : 'tap to edit'}${i.value != null ? ' · custom value' : ''}</div></div>
           <div class="v">${money(unitValue(i))}<small class="muted">each</small></div></div>`).join('')}</div>
-        <button class="btn primary block" id="d-add" style="margin-top:10px">+ Add ${mine.length ? 'another copy' : 'to collection'}</button>
+        <div class="row" style="margin-top:10px"><button class="btn primary grow" id="d-add">+ Add ${mine.length ? 'another copy' : 'to collection'}</button>
+          <button class="btn ${wantFor(key) ? 'on-want' : ''}" id="d-want">${wantFor(key) ? `♥ Wanted${wantFor(key).target != null ? ' · ≤' + money(wantFor(key).target) : ''}` : '♡ Want'}</button></div>
 
         <h2>Where to buy / check sales</h2>
         <div class="row wrap">${(c.buy || []).map(b => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(b.url)}">${esc(b.name)} ↗</a>`).join('')}</div>
       </div>
     </div>`;
   root.querySelector('#d-add').onclick = () => openAddSheet(c);
+  root.querySelector('#d-want').onclick = () => openWantSheet(c);
   root.querySelector('#d-finish')?.addEventListener('change', e => { finish = e.target.value; drawChart(); });
   root.querySelectorAll('[data-id]').forEach(row => row.onclick = () => openEditItem(mine.find(i => i.id === row.dataset.id)));
   drawChart();

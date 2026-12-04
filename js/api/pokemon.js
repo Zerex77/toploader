@@ -160,6 +160,8 @@ export async function normPokemon(c) {
     set: c.set?.name, setCode: s?.abbreviation?.official || c.set?.id?.toUpperCase(), setId: c.set?.id, series: s?.serie?.name,
     number: c.localId, setTotal: total, rarity: c.rarity, released: s?.releaseDate || null,
     type: [c.category, c.stage, c.suffix].filter(Boolean).join(' · '),
+    category: c.category, stage: c.stage || null, trainerType: c.trainerType || null, energyType: c.energyType || null,
+    legal: c.legal || null, regulationMark: c.regulationMark || null,
     image: c.image ? c.image + '/low.webp' : null, imageLarge: c.image ? c.image + '/high.webp' : null,
     variants, trend,
     buy: [
@@ -177,6 +179,30 @@ export async function pokemonSets() {
   const recent = list.filter(s => !/^(A\d|P-A|tcgp)/i.test(s.id)).slice(-24);
   const full = (await pool(recent, 8, s => setDetail(s.id))).filter(Boolean);
   return full.map(s => ({ name: s.name, releaseDate: s.releaseDate, series: s.serie?.name, images: { symbol: s.symbol ? s.symbol + '.png' : '' } }));
+}
+
+let setListP = null;
+// Every Pokémon TCG set (not TCG Pocket): [{id, name, official, total, logo, symbol}]
+export function pokemonSetList() {
+  if (!setListP) setListP = get('/sets').then(list => (list || []).filter(x => !/^(A\d|P-A|tcgp)/i.test(x.id)).map(x => ({
+    id: x.id, name: x.name, official: x.cardCount?.official ?? null, total: x.cardCount?.total ?? null,
+    logo: x.logo ? x.logo + '.png' : '', symbol: x.symbol ? x.symbol + '.png' : '',
+  }))).catch(e => { setListP = null; throw e; });
+  return setListP;
+}
+
+// Every card in one set with prices. onProgress(done, total).
+export async function pokemonSetCards(id, onProgress) {
+  const s = await setDetail(id);
+  if (!s) return null;
+  const briefs = (s.cards || []);
+  let n = 0;
+  const full = await pool(briefs, 8, async b => { const d = await detail(b.id); onProgress?.(++n, briefs.length); return d; });
+  const cards = await Promise.all(full.filter(Boolean).map(normPokemon));
+  return {
+    set: { id: s.id, game: 'pokemon', name: s.name, official: s.cardCount?.official, total: s.cardCount?.total, logo: s.logo ? s.logo + '.png' : '', symbol: s.symbol ? s.symbol + '.png' : '', released: s.releaseDate },
+    cards: cards.sort((a, b) => String(a.number).localeCompare(String(b.number), undefined, { numeric: true })),
+  };
 }
 
 export { CONFIG };

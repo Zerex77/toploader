@@ -1,6 +1,6 @@
 // Home dashboard: portfolio value, trend chart, movers, most valuable, recent adds.
 import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast } from '../ui.js';
-import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state } from '../store.js';
+import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state, priceAlerts, dismissAlert } from '../store.js';
 import { refreshPrices } from '../api/cards.js';
 import { openSearch } from './add.js';
 
@@ -76,12 +76,14 @@ function draw() {
       ${gain != null ? `<div class="small" style="margin-top:10px">Cost basis <span class="mono">${money(p.cost)}</span> · ${deltaHtml(gain, p.cost)} overall</div>` : ''}
     </div>
 
+    ${alertsHtml()}
     ${movers.length ? `<h2>Movers <small>7-day change</small></h2><div class="list">${movers.map(moverRow).join('')}</div>` : ''}
     <h2>Most valuable <a class="small" href="#/collection">See all</a></h2>
     <div class="grid">${valuable.map(r => tile(r.i, r.unit)).join('')}</div>
     <h2>Recently added</h2>
     <div class="grid">${recent.map(i => tile(i, unitValue(i))).join('')}</div>`;
 
+  root.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = e => { e.preventDefault(); dismissAlert(b.dataset.dismiss, Number(b.dataset.p)); });
   root.querySelector('#h-ranges').onclick = e => { const b = e.target.closest('button[data-r]'); if (b) { range = Number(b.dataset.r); draw(); } };
   root.querySelector('#h-refresh').onclick = async e => {
     const b = e.currentTarget;
@@ -92,6 +94,16 @@ function draw() {
     } catch (err) { toast('Price refresh failed: ' + err.message); }
     b.disabled = false; b.textContent = 'Refresh';
   };
+}
+
+function alertsHtml() {
+  const a = priceAlerts();
+  if (!a.length) return '';
+  return `<h2>Price alerts <a class="small" href="#/wishlist">Wishlist</a></h2><div class="list">${a.slice(0, 5).map(({ w, price }) => `<a class="li" href="#/card/${encodeURIComponent(w.key)}">
+    <img class="thumb" loading="lazy" src="${esc(w.image || '')}" alt="">
+    <div class="grow"><div class="t">${esc(w.name)}</div><div class="s">target ${money(w.target)}</div></div>
+    <div class="v" style="color:var(--up)">${money(price)}</div>
+    <button class="btn sm" data-dismiss="${esc(w.key)}" data-p="${price}" aria-label="Dismiss">✕</button></a>`).join('')}</div>`;
 }
 
 const feature = (t, d) => `<div class="li" style="cursor:default"><div class="grow"><div class="t">${t}</div><div class="s" style="white-space:normal">${d}</div></div></div>`;
