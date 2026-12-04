@@ -2,6 +2,7 @@
 // Deliberately no collection value here: Toploader is about collecting, not the portfolio.
 import { countTo } from '../motion.js';
 import { deckBox } from '../boxview.js';
+import { swipeRow, swipeToDelete } from '../swipe.js';
 import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast } from '../ui.js';
 import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state, save, priceAlerts, dismissAlert, decks } from '../store.js';
 import { coverage } from '../decklist.js';
@@ -71,13 +72,14 @@ function draw() {
         </div>
       </section>
       <div class="home-cols"><div>
-        ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list">${myDecks.join('')}</div>` : ''}
+        ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list h-decks">${myDecks.join('')}</div>` : ''}
         <div id="h-pop"></div>
         <div id="h-meta"></div>
       </div><div>
         <div id="h-news"></div>
       </div></div>`;
     wireSearch(root, 'hs', { onActive: a => { searching = a; } });
+    wireDeckSwipe();
     root.querySelector('#h-add').onclick = () => openSearch();
     root.querySelector('#h-import').onclick = async () => (await import('./import.js')).openImport();
     booted = true;
@@ -132,7 +134,7 @@ function draw() {
     <div class="home-cols"><div>
       ${recent.length ? `<h2>Latest pulls <a class="small" href="#/collection">See all</a></h2><div id="h-box"></div>` : ''}
     </div><div>
-      ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list">${myDecks.join('')}</div>` : ''}
+      ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list h-decks">${myDecks.join('')}</div>` : ''}
       <div id="h-news"></div>
       <div id="h-pop"></div>
     </div></div>`;
@@ -145,6 +147,7 @@ function draw() {
   })), { label: 'Your latest pulls', brand: 'Latest pulls', onOpen: c => { location.hash = '#/card/' + encodeURIComponent(c.key); } });
 
   wireSearch(root, 'hs', { onActive: a => { searching = a; } });
+  wireDeckSwipe();
   root.querySelector('#h-search').onclick = () => openSearch();
   root.querySelector('#h-game').onclick = e => { const b = e.target.closest('button[data-g]'); if (b) { state.settings.homeGame = b.dataset.g; save(); draw(); } };
   root.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); dismissAlert(b.dataset.dismiss, Number(b.dataset.p)); });
@@ -183,10 +186,10 @@ function deckRows(g) {
     .sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')).slice(0, 3)
     .map(d => {
       const cv = coverage(d);
-      return `<a class="li" href="#/deck/${encodeURIComponent(d.id)}">
+      return swipeRow(esc(d.id), `<a class="li" href="#/deck/${encodeURIComponent(d.id)}">
         <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${d.game === 'mtg' ? 'MTG' : 'Pokémon'} · ${cv.have}/${cv.total} owned</div>
         <div class="bar"><i style="width:${Math.round(cv.pct * 100)}%"></i></div></div>
-        <div class="v">${d.priced && cv.missingCost > 0 ? `<small>${money(cv.missingCost)} to finish</small>` : cv.total && cv.have === cv.total ? '<small>Complete</small>' : ''}</div></a>`;
+        <div class="v">${d.priced && cv.missingCost > 0 ? `<small>${money(cv.missingCost)} to finish</small>` : cv.total && cv.have === cv.total ? '<small>Complete</small>' : ''}</div></a>`);
     });
 }
 
@@ -242,3 +245,7 @@ export function tile(i, unit) {
       <div class="price"><span>${money(unit)}</span></div></div></a>`;
 }
 
+
+function wireDeckSwipe() {
+  root.querySelectorAll('.h-decks').forEach(el => swipeToDelete(el, async id => (await import('./decks.js')).removeDeck(id)));
+}

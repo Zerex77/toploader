@@ -923,3 +923,10 @@ h2 small, .label, .eyebrow, .nx .k, .news-item .src, .lcd-k, .h-value .label, .d
 @media (min-width: 900px) { .topbar .brand .logo { width: 32px; height: 30px; } }
 .preview-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: var(--panel); box-shadow: 0 2px 0 var(--edge), inset 0 0 0 1px var(--line); font-size: 13.5px; }
 .preview-bar b { font-family: var(--f-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--gold); }
+/* Swipe a deck row left to delete it */
+.swipe { position: relative; overflow: hidden; }
+.swipe-del { position: absolute; top: 0; right: 0; bottom: 0; width: 92px; border: 0; background: #C2372B; color: #FFFFFF; font-family: var(--f-mono); font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; opacity: 0; transition: opacity .15s; cursor: pointer; }
+.swipe.swiping .swipe-del { opacity: 1; }
+.swipe > .li { position: relative; z-index: 1; background: var(--panel); touch-action: pan-y; padding-left: 12px; padding-right: 12px; }
+.list:has(> .swipe) { padding: 0; overflow: hidden; }
+.list > .swipe + .swipe > .li { border-top: 1px solid var(--line-soft); }
