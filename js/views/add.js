@@ -1,4 +1,5 @@
 // Shared sheets: search for a card, add it to the collection, edit an owned item.
+import { flyToCollection } from '../motion.js';
 import { esc, money, modal, toast, debounce, searchIcon, gameChip, confirmBox } from '../ui.js';
 import { addItem, putRecord, deleteRecord, restoreRecord, items, priceFor, condPrice, cacheCard, card as cachedCard, defaultFinish, state, save } from '../store.js';
 import { searchCards, finishLabel } from '../api/cards.js';
@@ -23,12 +24,13 @@ export function resultRow(c, { quick = false } = {}) {
 }
 
 // One tap: add 1 copy with the usual finish and your last-used condition/binder. Undo puts things back.
-export function quickAdd(c) {
+export function quickAdd(c, from) {
   const last = state.settings.lastAdd || {};
   const before = items().find(i => i.key === c.key && i.finish === defaultFinish(c) && (i.condition || 'NM') === (last.condition || 'NM') && !i.grade && (i.binder || '') === (last.binder || ''));
   const prev = before ? { ...before } : null;
   const rec = addItem(c, { qty: 1, condition: last.condition || 'NM', binder: last.binder || '' });
   navigator.vibrate?.(15);
+  flyToCollection((from || document.activeElement)?.closest?.('.li, .tile, .mv')?.querySelector('img'));
   toast(`Added ${c.name}`, { action: { label: 'Undo', run: () => (prev ? putRecord('item', prev, prev.id) : deleteRecord(rec.id)) } });
 }
 
@@ -82,7 +84,7 @@ export function openSearch({ game = 'all', initial = '', title = 'Add a card', o
     if (qa) {
       e.stopPropagation();
       const c = results.find(r => r.key === qa.dataset.qa);
-      quickAdd(c);
+      quickAdd(c, qa);
       qa.classList.add('done'); qa.textContent = '✓';
       const t = qa.closest('.li').querySelector('.t');
       const own = ownedQty(c.key);
@@ -187,6 +189,7 @@ export function openAddSheet(c, { onDone, defaults = {} } = {}) {
     const rec = addItem(c, f);
     toast(`Added ${f.qty > 1 ? f.qty + '× ' : ''}${c.name}`, { action: { label: 'View', run: () => { location.hash = '#/card/' + encodeURIComponent(c.key); } } });
     void rec;
+    flyToCollection(m.el.querySelector('img'));
     m.close();
     onDone?.(c);
   });

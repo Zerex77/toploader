@@ -38,7 +38,7 @@ export function wireSearch(root, id = 'us', { onActive } = {}) {
   input.addEventListener('input', run);
   out.addEventListener('click', async e => {
     const qa = e.target.closest('[data-qa]');
-    if (qa) { e.preventDefault(); const c = results.find(r => r.key === qa.dataset.qa); quickAdd(c); qa.classList.add('done'); qa.textContent = '✓'; return; }
+    if (qa) { e.preventDefault(); const c = results.find(r => r.key === qa.dataset.qa); quickAdd(c, qa); qa.classList.add('done'); qa.textContent = '✓'; return; }
     const row = e.target.closest('[data-key]');
     if (row) {
       const c = results.find(r => r.key === row.dataset.key);

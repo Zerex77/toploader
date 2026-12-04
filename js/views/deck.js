@@ -1,4 +1,5 @@
 // Deck view: ownership vs collection, cost to complete, where to buy, edit.
+import { deckBox } from '../boxview.js';
 import { esc, money, toast, confirmBox, timeAgo, pageHeader } from '../ui.js';
 import { getRecord, putRecord, deleteRecord, restoreRecord, addWant, batch, state } from '../store.js';
 import { coverage, priceDeck, tcgplayerMassEntry, toText, isBasic } from '../decklist.js';
@@ -115,6 +116,7 @@ function draw() {
     ${d.priced && !pricing ? powerCard(analysis(d)) : ''}
 
     <div class="row wrap" style="margin-top:14px">
+      <button class="btn sm primary" id="k-box">Flip through</button>
       <button class="btn sm" id="k-add">+ Add card</button>
       ${missing.length ? '<button class="btn sm" id="k-want">♡ Want missing</button>' : ''}
       ${editing ? '<button class="btn sm primary" id="k-done">Done editing</button>' : ''}
@@ -126,6 +128,7 @@ function draw() {
     ${missing.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(missing, d.game))}">Buy ${missCount} missing${d.priced ? ' · ' + money(cv.missingCost) : ''} on TCGplayer ↗</a></div>` : ''}`;
 
   root.querySelector('#k-power')?.addEventListener('click', () => openPower(d, analysis(d)));
+  root.querySelector('#k-box').addEventListener('click', () => openBox(d, cv));
   root.querySelector('#k-want')?.addEventListener('click', () => {
     const list = missing.filter(l => l.info?.key);
     if (!list.length) return toast('Still getting prices. Try again in a moment.');
@@ -252,4 +255,18 @@ function openPower(d, a) {
       <div class="section-head"><span>Legality · Standard</span></div>${checks}`;
   }
   modal(`<h3>${esc(d.name)} <button class="btn sm" data-close>Close</button></h3>${body}`);
+}
+
+// Flip through the deck like a real deck box. Commander first, then the rest by type.
+function openBox(d, cv) {
+  const lines = [...cv.lines].sort((a, b) => (b.board === 'commander') - (a.board === 'commander') || ORDER.indexOf(groupOf(d, a)) - ORDER.indexOf(groupOf(d, b)));
+  const cards = lines.filter(l => !isBasic(l.name)).map(l => ({
+    key: l.info?.key, name: l.qty > 1 ? `${l.qty}× ${l.name}` : l.name, owned: l.missing === 0,
+    image: l.info?.imageLarge || l.info?.image?.replace('/low.webp', '/high.webp') || '',
+    sub: `${l.missing === 0 ? 'Owned' : l.have ? `Own ${l.have} of ${l.qty}` : 'Missing'}${l.unit != null ? ` · <b class="mono">${money(l.unit)}</b>` : ''}`,
+  }));
+  if (!cards.length) return toast('No cards to flip through yet.');
+  const m = modal(`<h3>${esc(d.name)} <button class="btn sm" data-close>Done</button></h3><div id="bx"></div>`);
+  (m.el.closest?.('.modal') || m.el).classList.add('box-sheet');
+  deckBox(m.el.querySelector('#bx'), cards, { label: d.name, onOpen: c => { if (c.key) { m.close(); location.hash = '#/card/' + encodeURIComponent(c.key); } } });
 }

@@ -1,6 +1,7 @@
 // Collection browser: filter by game/binder/text, sort, grid or list, totals, add & export.
+import { deckBox } from '../boxview.js';
 import { esc, money, searchIcon, debounce } from '../ui.js';
-import { items, unitValue, itemTotal, state, save } from '../store.js';
+import { items, unitValue, itemTotal, state, save, card } from '../store.js';
 import { openSearch, openAddMenu, binders } from './add.js';
 import { openImport } from './import.js';
 import { binderNav } from './binder-nav.js';
@@ -32,7 +33,7 @@ export function render(el) {
       <select class="input" id="c-sort" style="width:auto">
         ${[['value', 'Value (high → low)'], ['total', 'Total value'], ['recent', 'Recently added'], ['name', 'Name'], ['set', 'Set & number']].map(([v, l]) => `<option value="${v}" ${st.sort === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
-      <div class="seg" id="c-view"><button data-v="grid" class="${st.view !== 'list' ? 'on' : ''}">Grid</button><button data-v="list" class="${st.view === 'list' ? 'on' : ''}">List</button></div>
+      <div class="seg" id="c-view"><button data-v="grid" class="${!['list', 'box'].includes(st.view) ? 'on' : ''}">Grid</button><button data-v="list" class="${st.view === 'list' ? 'on' : ''}">List</button><button data-v="box" class="${st.view === 'box' ? 'on' : ''}">Box</button></div>
     </div>
     <div class="chips" id="c-binders"></div>
     <div id="c-out" style="margin-top:12px"></div>
@@ -41,7 +42,7 @@ export function render(el) {
   root.querySelector('#c-add').onclick = () => openAddMenu();
   root.querySelector('#c-q').addEventListener('input', debounce(e => { q = e.target.value; draw(); }, 150));
   root.querySelector('#c-game').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.game = b.dataset.g; save(); render(root); };
-  root.querySelector('#c-view').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.view = b.dataset.v; save(); render(root); };
+  root.querySelector('#c-view').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.view = b.dataset.v; save(); render(root); if (st.view === 'box') requestAnimationFrame(() => root.querySelector('#c-out')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); };
   root.querySelector('#c-sort').onchange = e => { st.sort = e.target.value; save(); draw(); };
   root.querySelector('#c-binders').onclick = e => { const b = e.target.closest('button[data-b]'); if (!b) return; binder = binder === b.dataset.b ? '' : b.dataset.b; draw(); };
   root.querySelector('#c-csv').onclick = exportCsv;
@@ -84,6 +85,14 @@ function draw() {
   if (key !== lastKey) { shown = CHUNK; lastKey = key; }
   const page = list.slice(0, shown);
   const more = list.length > shown;
+  if (state.settings.view === 'box') {
+    io?.disconnect();
+    deckBox(out, list.map(i => ({
+      key: i.key, name: i.name, image: card(i.key)?.imageLarge || i.image?.replace('/low.webp', '/high.webp'),
+      sub: `${esc(i.set || '')} · #${esc(i.number || '')} · <b class="mono">${money(unitValue(i))}</b>${i.qty > 1 ? ` · ×${i.qty}` : ''}`,
+    })), { label: 'Your collection', onOpen: c => { location.hash = '#/card/' + encodeURIComponent(c.key); } });
+    return;
+  }
   if (state.settings.view === 'list') {
     out.innerHTML = `<div class="list">${page.map(i => `<a class="li" href="#/card/${encodeURIComponent(i.key)}">
       <img class="thumb" loading="lazy" src="${esc(i.image || '')}" alt="">

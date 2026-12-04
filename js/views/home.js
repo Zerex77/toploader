@@ -1,4 +1,5 @@
 // Home: greeting, value at a glance, quick actions, what to do next, movers, decks, recent adds, news.
+import { countTo } from '../motion.js';
 import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast } from '../ui.js';
 import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state, save, priceAlerts, dismissAlert, decks } from '../store.js';
 import { coverage } from '../decklist.js';
@@ -8,6 +9,7 @@ import { refreshPrices } from '../api/cards.js';
 import { openSearch } from './add.js';
 import { searchBox, wireSearch } from './usearch.js';
 
+let lastShown = null, booted = false;
 let root, range = 30, searching = false;
 const RANGES = [[7, '7D'], [30, '30D'], [90, '90D'], [365, '1Y'], [0, 'ALL']];
 
@@ -58,7 +60,7 @@ function draw() {
       ${searchBox('hs')}
       <section class="h-value h-start">
         <div class="label">Your collection</div>
-        <div class="big">$0.00</div>
+        <div class="lcd${booted ? '' : ' boot'}"><div class="lcd-k">TABLE VALUE</div><div class="big">$0.00</div></div>
         <p class="small muted" style="margin:4px 0 12px">Add cards to see what they're worth and how prices move each day.</p>
         <div class="start">
           <a class="first" href="#/scan">${ic('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9"/>')}<span><b>Scan cards</b><small>Point your camera. Pile mode handles stacks.</small></span><span class="chev">›</span></a>
@@ -76,6 +78,7 @@ function draw() {
     wireSearch(root, 'hs', { onActive: a => { searching = a; } });
     root.querySelector('#h-add').onclick = () => openSearch();
     root.querySelector('#h-import').onclick = async () => (await import('./import.js')).openImport();
+    booted = true;
     drawPopular(); drawNews();
     return;
   }
@@ -105,8 +108,11 @@ function draw() {
     <section class="h-value">
       <div class="row"><div class="label">Collection value</div><span class="spacer"></span>
         <div class="seg sm" id="h-game" role="tablist" aria-label="Game">${[['all', 'All'], ['pokemon', 'Pokémon'], ['mtg', 'MTG']].map(([k, l]) => `<button role="tab" aria-selected="${k === g}" data-g="${k}" class="${k === g ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-      <div class="big">${money(value)}</div>
-      <div class="row wrap" style="gap:8px;min-height:20px">${chg != null ? deltaHtml(chg, startV) + ` <span class="small muted">past ${rangeLabel.toLowerCase()}</span>` : '<span class="small muted">Your value chart fills in as prices update each day.</span>'}</div>
+      <div class="lcd${booted ? '' : ' boot'}">
+        <div class="lcd-k">${g === 'all' ? 'TABLE VALUE' : g === 'mtg' ? 'MTG VALUE' : 'POKÉMON VALUE'}</div>
+        <div class="big" id="h-big">${money(value)}</div>
+        <div class="row wrap lcd-d" style="gap:8px;min-height:20px">${chg != null ? deltaHtml(chg, startV) + ` <span class="small">past ${rangeLabel.toLowerCase()}</span>` : '<span class="small">Your chart fills in as prices update each day.</span>'}</div>
+      </div>
       <div class="chart-wrap sm">${sparkline(s.map(x => ({ d: x.day, v: pick(x) ?? 0 })), { w: 600, h: 96, holo: true })}</div>
       <div class="row h-meta">
         <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -154,6 +160,8 @@ function draw() {
       toast(`Updated prices for ${n} cards`);
     } catch (err) { toast("Couldn't update prices. Try again in a moment."); b.disabled = false; }
   };
+  countTo(root.querySelector('#h-big'), value, v => money(v), { from: lastShown ?? 0 });
+  lastShown = value; booted = true;
   drawNews(); drawPopular();
 }
 

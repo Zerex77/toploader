@@ -8,6 +8,7 @@ import { openAddSheet, openEditItem, resultRow } from './add.js';
 import { takeScanResult } from '../scanstate.js';
 import { openWantSheet } from './want.js';
 import { modal } from '../ui.js';
+import { tilt } from '../motion.js';
 
 let root, key, finish, remote = [];
 
@@ -70,7 +71,7 @@ function draw() {
   root.innerHTML = `
     <div class="navbar"><a class="back-btn" href="#/collection" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><span class="spacer"></span></div>
     <div class="detail">
-      <div class="art"><img src="${esc(c.imageLarge || c.image || '')}" alt="${esc(c.name)}"></div>
+      <div class="art" id="d-art"><img src="${esc(c.imageLarge || c.image || '')}" alt="${esc(c.name)}"></div>
       <div>
         <div class="row wrap">${gameChip(c.game)}${c.rarity ? `<span class="chip">${esc(c.rarity)}</span>` : ''}</div>
         <h1 style="margin-top:8px">${esc(c.name)}</h1>
@@ -109,6 +110,7 @@ function draw() {
         </details>
       </div>
     </div>`;
+  tilt(root.querySelector('#d-art'));
   root.querySelector('#d-add').onclick = () => openAddSheet(c, { defaults: { finish } });
   root.querySelector('#d-want').onclick = () => openWantSheet(c);
   root.querySelector('#d-what').onclick = () => modal(`<h3>Market price <button class="btn sm" data-close>Got it</button></h3>

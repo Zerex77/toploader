@@ -204,7 +204,7 @@ const darkMQ = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-color-sc
 export function applyTheme(choice = 'system') {
   const t = choice === 'system' ? (darkMQ?.matches === false ? 'light' : 'dark') : choice;
   document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#F7F6F3' : '#131210');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#DAD6CE' : '#151413');
   try { localStorage.setItem('toploader:theme', choice); } catch {}
   applyTheme.choice = choice;
 }

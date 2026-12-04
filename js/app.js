@@ -6,6 +6,7 @@ import { onAuthChange, supaEnabled } from './supa.js';
 import { startSync } from './store.js';
 import { openAccount } from './views/account.js';
 import { NATIVE } from './config.js';
+import { riseIn } from './motion.js';
 
 if (NATIVE) document.documentElement.classList.add('native');
 
@@ -60,7 +61,9 @@ async function route() {
     view.classList.remove('enter');
     await mod.render(view, param);
     void view.offsetWidth;
-    view.classList.add('enter');
+    view.classList.add('enter', 'entering');
+    clearTimeout(route.t); route.t = setTimeout(() => view.classList.remove('entering'), 1200);
+    riseIn(view);
     view.focus({ preventScroll: true });
     const y = isBack ? scrollMemory.get(location.hash) || 0 : 0;
     window.scrollTo(0, y);

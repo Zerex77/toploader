@@ -4,6 +4,7 @@
 //            duplicates stack, unsure reads are flagged; review and add them all at the end.
 // Set lock (bulk): when the pile is from one set, only the card number is read and matched
 // against that set's list on the phone — the fastest and most reliable way to scan bulk.
+import { flash } from '../motion.js';
 import { esc, money, toast, modal, confirmBox, debounce, searchIcon } from '../ui.js';
 import { cropFromFile, recognize, recognizeInSet, getOcr, frameSample, frameDiff, cropCard, viewRegion, findCard, extractCard, MIN_CARD_SCORE } from '../scanner.js';
 import { openSearch, resultRow, binders } from './add.js';
@@ -234,6 +235,7 @@ function tick() {
 
 function capture(v, region, prefer, sample) {
   // Precise pass on the full-resolution frame, with tilt correction.
+  flash(root.querySelector('#sc-frame'));
   const det = findCard(v, region, { width: 280, prefer });
   const card = det && det.score >= MIN_CARD_SCORE ? extractCard(v, det) : cropCard(v, root.querySelector('#sc-box'), root.querySelector('#sc-frame'));
   lastShot = sample?.gray || lastShot; lastShotAt = Date.now(); needChange = true; steadyFrames = 0;
