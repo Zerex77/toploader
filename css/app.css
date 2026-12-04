@@ -851,3 +851,13 @@ h2 small, .label, .eyebrow, .nx .k, .news-item .src, .lcd-k, .h-value .label, .d
 }
 .dbox-stage { overscroll-behavior: contain; }
 .modal { overscroll-behavior: contain; }
+.lcd .big .unit { font-size: 15px; letter-spacing: 1px; color: var(--lcd-dim); text-shadow: none; }
+.lcd .lcd-d { color: var(--lcd-dim); font-family: var(--f-mono); }
+.lcd-bars { display: flex; align-items: flex-end; gap: 4px; height: 34px; margin-top: 10px; }
+.lcd-bars i { flex: 1; background: rgba(201, 242, 171, .16); border-radius: 2px; }
+.lcd-bars i.on { background: var(--lcd-fg); box-shadow: 0 0 6px rgba(201, 242, 171, .45); }
+.entering .lcd-bars i { animation: barup .6s cubic-bezier(.2, .8, .2, 1) both; transform-origin: bottom; }
+.entering .lcd-bars i:nth-child(n) { animation-delay: calc(var(--k, 0) * 20ms); }
+@keyframes barup { from { transform: scaleY(0); } }
+#h-box .dbox { --cw: min(170px, 44vw); }
+#h-box .dbox-stage { margin-top: 0; }

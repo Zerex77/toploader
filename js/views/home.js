@@ -1,5 +1,7 @@
-// Home: greeting, value at a glance, quick actions, what to do next, movers, decks, recent adds, news.
+// Home: greeting, what's in your box, quick actions, what to do next, latest pulls, decks, news.
+// Deliberately no collection value here: Toploader is about collecting, not the portfolio.
 import { countTo } from '../motion.js';
+import { deckBox } from '../boxview.js';
 import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast } from '../ui.js';
 import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state, save, priceAlerts, dismissAlert, decks } from '../store.js';
 import { coverage } from '../decklist.js';
@@ -60,8 +62,8 @@ function draw() {
       ${searchBox('hs')}
       <section class="h-value h-start">
         <div class="label">Your collection</div>
-        <div class="lcd${booted ? '' : ' boot'}"><div class="lcd-k">TABLE VALUE</div><div class="big">$0.00</div></div>
-        <p class="small muted" style="margin:4px 0 12px">Add cards to see what they're worth and how prices move each day.</p>
+        <div class="lcd${booted ? '' : ' boot'}"><div class="lcd-k">IN YOUR BOX</div><div class="big">0 <span class="unit">CARDS</span></div></div>
+        <p class="small muted" style="margin:8px 0 12px">Add your first cards to start filling the box.</p>
         <div class="start">
           <a class="first" href="#/scan">${ic('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9"/>')}<span><b>Scan cards</b><small>Point your camera. Pile mode handles stacks.</small></span><span class="chev">›</span></a>
           <button id="h-import">${ic('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')}<span><b>Import a collection</b><small>From Collectr, TCGplayer, ManaBox, Moxfield…</small></span><span class="chev">›</span></button>
@@ -86,16 +88,16 @@ function draw() {
   const g = state.settings.homeGame || 'all';
   const pick = o => g === 'all' ? o.total : g === 'pokemon' ? o.poke : o.mtg;
   const scoped = g === 'all' ? its : its.filter(i => i.game === g);
-  const ranked = scoped.map(i => ({ i, unit: unitValue(i), total: itemTotal(i), move: cardMove(i) }));
-  const byValue = [...ranked].sort((a, b) => (b.unit ?? 0) - (a.unit ?? 0));
-  const valuable = byValue.slice(0, byValue.length >= 6 ? 6 : byValue.length >= 3 ? 3 : byValue.length);
-  const movers = ranked.filter(r => r.move && r.unit >= 0.5 && Math.abs(r.move.change) >= 0.005 && (r.i.value == null || r.i.value === '')).sort((a, b) => Math.abs(b.move.change) - Math.abs(a.move.change)).slice(0, 10);
-  const recent = [...scoped].sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || '')).slice(0, 12);
-  const value = pick(p);
-  const startV = prevSnap ? pick(prevSnap) ?? 0 : null;
-  const chg = startV != null ? value - startV : null;
+  const recent = [...scoped].sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
   const scopedCount = scoped.reduce((t, i) => t + (i.qty || 1), 0);
-  const gain = g === 'all' && p.cost ? p.total - p.cost : null;
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
+  const thisWeek = scoped.filter(i => (i.addedAt || '') >= weekAgo).reduce((t, i) => t + (i.qty || 1), 0);
+  const setCount = new Set(scoped.map(i => i.game + ':' + (i.setCode || i.set || ''))).size;
+  const deckCount = decks().filter(d => g === 'all' || d.game === g).length;
+  // Cards added on each of the last 14 days, for the little activity bars on the screen.
+  const days = Array.from({ length: 14 }, (_, k) => new Date(Date.now() - (13 - k) * 864e5).toISOString().slice(0, 10));
+  const perDay = days.map(d => scoped.filter(i => (i.addedAt || '').slice(0, 10) === d).reduce((t, i) => t + (i.qty || 1), 0));
+  const peak = Math.max(1, ...perDay);
   const next = upNext(g);
   const myDecks = deckRows(g);
   const ic = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -106,21 +108,13 @@ function draw() {
     ${searchBox('hs')}
 
     <section class="h-value">
-      <div class="row"><div class="label">Collection value</div><span class="spacer"></span>
+      <div class="row"><div class="label">Your collection</div><span class="spacer"></span>
         <div class="seg sm" id="h-game" role="tablist" aria-label="Game">${[['all', 'All'], ['pokemon', 'Pokémon'], ['mtg', 'MTG']].map(([k, l]) => `<button role="tab" aria-selected="${k === g}" data-g="${k}" class="${k === g ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div class="lcd${booted ? '' : ' boot'}">
-        <div class="lcd-k">${g === 'all' ? 'TABLE VALUE' : g === 'mtg' ? 'MTG VALUE' : 'POKÉMON VALUE'}</div>
-        <div class="big" id="h-big">${money(value)}</div>
-        <div class="row wrap lcd-d" style="gap:8px;min-height:20px">${chg != null ? deltaHtml(chg, startV) + ` <span class="small">past ${rangeLabel.toLowerCase()}</span>` : '<span class="small">Your chart fills in as prices update each day.</span>'}</div>
-      </div>
-      <div class="chart-wrap sm">${sparkline(s.map(x => ({ d: x.day, v: pick(x) ?? 0 })), { w: 600, h: 96, holo: true })}</div>
-      <div class="row h-meta">
-        <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
-      </div>
-      <div class="h-facts small muted">
-        <span><b class="mono">${scopedCount.toLocaleString()}</b> ${scopedCount === 1 ? 'card' : 'cards'}</span>
-        ${gain != null ? `<span>${deltaHtml(gain, p.cost)} vs. paid</span>` : ''}
-        <button class="linkish" id="h-refresh">${state.meta.lastRefresh ? 'Prices ' + esc(timeAgo(state.meta.lastRefresh)) : 'Update prices'} · Refresh</button>
+        <div class="lcd-k">IN YOUR BOX</div>
+        <div class="big"><span id="h-big">${scopedCount.toLocaleString()}</span> <span class="unit">${scopedCount === 1 ? 'CARD' : 'CARDS'}</span></div>
+        <div class="lcd-d small">${thisWeek ? `+${thisWeek} this week · ` : ''}${setCount} ${setCount === 1 ? 'set' : 'sets'} · ${deckCount} ${deckCount === 1 ? 'deck' : 'decks'}</div>
+        <div class="lcd-bars" aria-label="Cards added each day, last two weeks">${perDay.map((n, k) => `<i style="height:${n ? Math.max(14, Math.round(n / peak * 100)) : 6}%" class="${n ? 'on' : ''}" title="${days[k]}: ${n}"></i>`).join('')}</div>
       </div>
     </section>
 
@@ -135,33 +129,27 @@ function draw() {
       <span class="k">${esc(n.tag)}</span><b>${esc(n.title)}</b><span class="s">${n.sub}</span>
       ${n.pct != null ? `<span class="bar"><i style="width:${Math.round(n.pct * 100)}%"></i></span>` : ''}</a>`).join('')}</div>` : ''}
 
-    ${movers.length ? `<h2>Movers <small>this week</small></h2><div class="hrow snap">${movers.map(moverCard).join('')}</div>` : ''}
-
     <div class="home-cols"><div>
-      ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list">${myDecks.join('')}</div>` : ''}
-      <h2>Most valuable <a class="small" href="#/collection">See all</a></h2>
-      <div class="grid h-grid">${valuable.map(r => tile(r.i, r.unit)).join('')}</div>
+      ${recent.length ? `<h2>Latest pulls <a class="small" href="#/collection">See all</a></h2><div id="h-box"></div>` : ''}
     </div><div>
-      ${recent.length ? `<h2>Recently added</h2><div class="hrow strip">${recent.map(i => `<a href="#/card/${encodeURIComponent(i.key)}" title="${esc(i.name)}"><img loading="lazy" src="${esc(i.image || '')}" alt="${esc(i.name)}"></a>`).join('')}</div>` : ''}
+      ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list">${myDecks.join('')}</div>` : ''}
       <div id="h-news"></div>
       <div id="h-pop"></div>
     </div></div>`;
+
+  const boxEl = root.querySelector('#h-box');
+  if (boxEl) deckBox(boxEl, recent.slice(0, 30).map(i => ({
+    key: i.key, name: i.name,
+    image: card(i.key)?.imageLarge || i.image?.replace('/low.webp', '/high.webp'),
+    sub: `${esc(i.set || '')} · #${esc(i.number || '')}${i.addedAt ? ' · added ' + esc(timeAgo(i.addedAt)) : ''}`,
+  })), { label: 'Your latest pulls', onOpen: c => { location.hash = '#/card/' + encodeURIComponent(c.key); } });
 
   wireSearch(root, 'hs', { onActive: a => { searching = a; } });
   root.querySelector('#h-search').onclick = () => openSearch();
   root.querySelector('#h-game').onclick = e => { const b = e.target.closest('button[data-g]'); if (b) { state.settings.homeGame = b.dataset.g; save(); draw(); } };
   root.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); dismissAlert(b.dataset.dismiss, Number(b.dataset.p)); });
-  root.querySelector('#h-ranges').onclick = e => { const b = e.target.closest('button[data-r]'); if (b) { range = Number(b.dataset.r); draw(); } };
-  root.querySelector('#h-refresh').onclick = async e => {
-    const b = e.currentTarget;
-    b.disabled = true;
-    try {
-      const n = await refreshPrices({ onProgress: (d, t) => { b.textContent = `Updating ${d} of ${t}…`; } });
-      toast(`Updated prices for ${n} cards`);
-    } catch (err) { toast("Couldn't update prices. Try again in a moment."); b.disabled = false; }
-  };
-  countTo(root.querySelector('#h-big'), value, v => money(v), { from: lastShown ?? 0 });
-  lastShown = value; booted = true;
+  countTo(root.querySelector('#h-big'), scopedCount, v => Math.round(v).toLocaleString(), { from: lastShown ?? 0, ms: 700 });
+  lastShown = scopedCount; booted = true;
   drawNews(); drawPopular();
 }
 
@@ -198,7 +186,7 @@ function deckRows(g) {
       return `<a class="li" href="#/deck/${encodeURIComponent(d.id)}">
         <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${d.game === 'mtg' ? 'MTG' : 'Pokémon'} · ${cv.have}/${cv.total} owned</div>
         <div class="bar"><i style="width:${Math.round(cv.pct * 100)}%"></i></div></div>
-        <div class="v">${d.priced ? money(cv.fullCost, { cents: false }) : ''}${d.priced && cv.missingCost > 0 ? `<small>${money(cv.missingCost)} to finish</small>` : ''}</div></a>`;
+        <div class="v">${d.priced && cv.missingCost > 0 ? `<small>${money(cv.missingCost)} to finish</small>` : cv.total && cv.have === cv.total ? '<small>Complete</small>' : ''}</div></a>`;
     });
 }
 
