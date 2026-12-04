@@ -188,12 +188,11 @@ export function sparkline(points, { w = 300, h = 80, area = true, holo = false }
   const y = v => h - 6 - ((v - min) / span) * (h - 14);
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
   const up = vs[vs.length - 1] >= vs[0];
-  const color = holo ? '#3FF0D6' : up ? 'var(--up)' : 'var(--down)';
+  const color = holo ? 'var(--accent)' : up ? 'var(--up)' : 'var(--down)';
   const id = 'g' + Math.random().toString(36).slice(2, 8);
-  const stroke = holo ? `url(#${id}s)` : color;
+  const stroke = color;
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-    <defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:${color}" stop-opacity=".25"/><stop offset="1" style="stop-color:${color}" stop-opacity="0"/></linearGradient>
-    <linearGradient id="${id}s" x1="0" x2="1"><stop offset="0" stop-color="#3FF0D6"/><stop offset=".6" stop-color="#8B7CFF"/><stop offset="1" stop-color="#FF5FCB"/></linearGradient></defs>
+    <defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:${color}" stop-opacity=".25"/><stop offset="1" style="stop-color:${color}" stop-opacity="0"/></linearGradient></defs>
     ${area ? `<path d="${line} L${x(pts.length - 1)},${h} L${x(0)},${h} Z" fill="url(#${id})"/>` : ''}
     <path d="${line}" fill="none" style="stroke:${stroke}" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
   </svg>`;
@@ -205,7 +204,7 @@ const darkMQ = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-color-sc
 export function applyTheme(choice = 'system') {
   const t = choice === 'system' ? (darkMQ?.matches === false ? 'light' : 'dark') : choice;
   document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#F4F6F9' : '#07090D');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#F7F6F3' : '#131210');
   try { localStorage.setItem('toploader:theme', choice); } catch {}
   applyTheme.choice = choice;
 }
