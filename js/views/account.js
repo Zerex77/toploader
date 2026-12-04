@@ -1,7 +1,7 @@
 // Account sheet: sign in / sign up, sync status, backup & restore.
-import { esc, modal, toast, timeAgo } from '../ui.js';
+import { esc, modal, toast, timeAgo, applyTheme } from '../ui.js';
 import { supaEnabled, signIn, signUp, signOut, sendReset, deleteAccount } from '../supa.js';
-import { sync, push, pull, startSync, exportJSON, importJSON, state, markAllDirty, clearLocal } from '../store.js';
+import { sync, push, pull, startSync, exportJSON, importJSON, state, save, markAllDirty, clearLocal } from '../store.js';
 import { confirmBox } from '../ui.js';
 import { APP_VERSION } from '../config.js';
 
@@ -10,14 +10,31 @@ export function openAccount() {
   draw(m);
 }
 
+function appearanceHtml() {
+  const t = state.settings.theme || 'system';
+  return `<h3 style="margin-top:22px">Appearance</h3>
+    <div class="seg" id="a-theme" role="group" aria-label="Theme">${[['system', 'System'], ['dark', 'Dark'], ['light', 'Light']].map(([v, l]) => `<button data-t="${v}" class="${t === v ? 'on' : ''}" aria-pressed="${t === v}">${l}</button>`).join('')}</div>`;
+}
+
+function wireAppearance(el) {
+  el.querySelector('#a-theme')?.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    state.settings.theme = b.dataset.t; save();
+    applyTheme(b.dataset.t);
+    el.querySelectorAll('#a-theme button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+  });
+}
+
 function backupHtml() {
-  return `<h3 style="margin-top:22px">Backup</h3>
+  return `${appearanceHtml()}
+    <h3 style="margin-top:22px">Backup</h3>
     <div class="row wrap"><button class="btn sm" id="a-export">Download backup</button>
     <label class="btn sm"><input type="file" accept="application/json" id="a-import" hidden>Restore from backup</label></div>
-    <p class="small muted">Prices last refreshed ${state.meta.lastRefresh ? timeAgo(state.meta.lastRefresh) : 'never'}. · Toploader v${APP_VERSION}</p>`;
+    <p class="small muted">Prices last refreshed ${state.meta.lastRefresh ? timeAgo(state.meta.lastRefresh) : 'never'}. · Toploader v${APP_VERSION} · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>`;
 }
 
 function wireBackup(el) {
+  wireAppearance(el);
   el.querySelector('#a-export').onclick = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([exportJSON()], { type: 'application/json' }));
@@ -42,6 +59,7 @@ function draw(m) {
       <label class="field"><span>Email</span><input class="input" id="a-email" type="email" autocomplete="email"></label>
       <label class="field"><span>Password</span><input class="input" id="a-pass" type="password" autocomplete="current-password"></label>
       <div class="row"><button class="btn primary block" id="a-in">Sign in</button><button class="btn block" id="a-up">Create account</button></div>
+      <p class="small muted" style="margin:8px 0 0">Creating an account means your collection is stored with our database provider. See the <a href="privacy.html" target="_blank" rel="noopener">privacy policy</a>.</p>
       <p class="small"><a href="#" id="a-reset">Forgot password?</a></p>
       ${backupHtml()}`;
     const email = () => el.querySelector('#a-email').value.trim();

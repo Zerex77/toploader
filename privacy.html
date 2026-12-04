@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07090D">
+  <title>Privacy policy · Toploader</title>
+  <meta name="description" content="What Toploader stores, where it goes, and how to delete it.">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="css/app.css">
+  <script>
+    (function () {
+      var c = 'system'; try { c = localStorage.getItem('toploader:theme') || 'system'; } catch (e) {}
+      var t = c === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : c;
+      document.documentElement.dataset.theme = t;
+      if (t === 'light') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#F4F6F9');
+    })();
+  </script>
+  <style>
+    body { padding: 0; }
+    .doc { max-width: 720px; margin: 0 auto; padding: calc(28px + var(--safe-t)) 20px calc(60px + var(--safe-b)); line-height: 1.6; }
+    .doc header { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; }
+    .doc header svg { width: 26px; height: 33px; color: var(--text); }
+    .doc h1 { font-size: 32px; letter-spacing: -1px; margin: 0 0 6px; }
+    .doc h2 { font-size: 19px; margin: 34px 0 8px; letter-spacing: -.3px; }
+    .doc p, .doc li { color: var(--text-2); }
+    .doc ul { padding-left: 20px; }
+    .doc li { margin: 4px 0; }
+    .doc .lede { font-size: 17px; color: var(--text); }
+    .doc .meta { color: var(--muted); font-size: 14px; }
+    .doc table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 14.5px; }
+    .doc th, .doc td { text-align: left; padding: 9px 10px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .doc th { color: var(--muted); font-weight: 500; font-size: 13px; }
+    .doc .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+    .doc a { text-decoration: underline; text-underline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <main class="doc">
+    <header>
+      <a href="./" aria-label="Back to Toploader" style="display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none">
+        <svg viewBox="0 0 110 140" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3FF0D6"/><stop offset=".55" stop-color="#8B7CFF"/><stop offset="1" stop-color="#FF5FCB"/></linearGradient></defs><path d="M6 14V128Q6 134 12 134H98Q104 134 104 128V14" fill="none" stroke="currentColor" stroke-width="10"/><path d="M0 6H110" stroke="currentColor" stroke-width="10"/><path d="M22 22H88V40H64V118H46V40H22Z" fill="url(#lg)"/></svg>
+        <b style="letter-spacing:.6px">TOPLOADER</b>
+      </a>
+    </header>
+
+    <h1>Privacy policy</h1>
+    <p class="meta">Effective December 4, 2026</p>
+    <p class="lede">Toploader keeps your collection on your device. If you create an account, your collection is also stored online so it can sync between your devices. We don't run ads, don't use analytics or tracking cookies, and never sell your data or share it for advertising.</p>
+
+    <div class="box">
+      <b>The short version</b>
+      <ul>
+        <li>Without an account, your collection is saved only on your device. The app still looks up card details and prices by card ID.</li>
+        <li>With an account, we store your email address and your collection, decks and wishlist.</li>
+        <li>Photos from the camera are read on your device and are never uploaded.</li>
+        <li>You can delete your account and everything synced to it at any time, from inside the app.</li>
+      </ul>
+    </div>
+
+    <h2>What's stored on your device</h2>
+    <p>Your cards, decks, wishlist, tracked sets, scanned-card tray, settings and a cache of card details and prices are saved in your browser's storage on this device. They stay there until you delete them, clear your browser's data, or use <i>Delete account → Remove from this phone</i>.</p>
+
+    <h2>What's stored if you create an account</h2>
+    <table>
+      <tr><th>Data</th><th>Why</th></tr>
+      <tr><td>Email address and password</td><td>To sign you in. Passwords are stored hashed by our authentication provider; we never see them.</td></tr>
+      <tr><td>Your cards, decks, wishlist and tracked sets</td><td>To sync them across your devices. Only you can read them.</td></tr>
+    </table>
+    <p>This data is held by <a href="https://supabase.com/privacy" target="_blank" rel="noopener">Supabase</a>, our database and sign-in provider.</p>
+
+    <h2>Card prices</h2>
+    <p>Once a day, Toploader looks up prices for the cards people own or want, and keeps a shared price history. That history contains only card identifiers, dates and prices. It is not linked to you or your account.</p>
+
+    <h2>Camera and scanning</h2>
+    <p>When you scan, the camera image is processed on your device to read the card's name and number. The image itself is not uploaded. The text that was read (for example "Charizard ex 199") is used to search the card databases listed below.</p>
+
+    <h2>Services the app talks to</h2>
+    <p>To show cards, prices and news, the app connects to these services. Like any website, they receive your device's IP address and basic request details when they're contacted.</p>
+    <ul>
+      <li><b>Card data and images:</b> TCGdex (Pokémon) and Scryfall (Magic). Searches you type or scan are sent to them.</li>
+      <li><b>Our feeds server</b> (hosted by Supabase), which fetches news, popular decks and deck imports for you from EDHREC, MTGGoldfish, Limitless TCG, Google News, Moxfield and Archidekt. To check a Commander deck's bracket, the deck's card list is sent to Commander Spellbook.</li>
+      <li><b>Code and fonts:</b> Google Fonts, jsDelivr and esm.sh deliver the app's fonts and parts of its code.</li>
+      <li><b>Hosting:</b> GitHub Pages serves the app itself.</li>
+      <li><b>Links you tap</b> to TCGplayer, eBay, PriceCharting and similar sites take you to those sites, under their own privacy policies.</li>
+    </ul>
+    <p>To protect the feeds server from abuse, it counts requests per IP address. Those counters are deleted within about a day.</p>
+
+    <h2>Notifications</h2>
+    <p>If you turn on price-drop notifications, they are created by the app on your device. No push service or notification account is involved.</p>
+
+    <h2>Deleting your data</h2>
+    <ul>
+      <li><b>Account:</b> open the account menu (top right) → <i>Delete account</i>. Your login and everything synced to it are deleted from our database immediately. Our provider's routine backups may keep copies for a limited time before they expire.</li>
+      <li><b>This device:</b> choose <i>Remove from this phone</i> when deleting your account, or clear this site's data in your browser settings.</li>
+      <li><b>Backups you download</b> are files on your device that you control.</li>
+    </ul>
+
+    <h2>Children</h2>
+    <p>Toploader isn't directed at children under 13, and we don't knowingly collect personal information from them. If you believe a child has created an account, contact us and we'll delete it.</p>
+
+    <h2>Changes</h2>
+    <p>If this policy changes, we'll update the date at the top. Significant changes will be noted in the app.</p>
+
+    <h2>Contact</h2>
+    <p id="contact">Questions about this policy or your data: <a href="https://github.com/Zerex77/toploader/issues" target="_blank" rel="noopener">contact us on GitHub</a>.</p>
+
+    <p style="margin-top:40px"><a href="./">← Back to Toploader</a></p>
+  </main>
+</body>
+</html>

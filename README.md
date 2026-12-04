@@ -144,3 +144,11 @@ Shared UI building blocks in `js/ui.js`: swipe-to-dismiss sheets with focus trap
 restoration on Back, "update ready" prompt instead of a forced reload, offline banner, global error reporting,
 keyboard shortcuts (`/` search, `s` scan), sync status on the account button. Binder renders in chunks of 80.
 Desktop (≥1000px) uses a left navigation rail. Motion respects "reduce motion".
+
+## v2.1: light theme and privacy policy
+
+- Account → **Appearance**: System / Dark / Light. Colors are CSS variables (`:root[data-theme="light"]` in
+  `css/app.css`); the scanner always uses the dark palette. The choice is mirrored to localStorage and applied
+  by an inline script in `index.html` before first paint.
+- **`privacy.html`**: what's stored on the device and in Supabase, the services the app contacts, camera
+  processing, rate-limit counters, deletion. Linked from the account sheet and the sign-up form.

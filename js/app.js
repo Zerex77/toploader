@@ -1,5 +1,5 @@
 // Toploader app entry: routing, tab bar, sync indicator, background price refresh.
-import { $, $$, toast, esc, pullToRefresh } from './ui.js';
+import { $, $$, toast, esc, pullToRefresh, applyTheme } from './ui.js';
 import { on, initSync, sync, state, init, save } from './store.js';
 import { needsRefresh, refreshPrices } from './api/cards.js';
 import { onAuthChange, supaEnabled } from './supa.js';
@@ -125,6 +125,8 @@ function updateSyncDot() {
 
 async function boot() {
   await init();
+  let savedTheme = null; try { savedTheme = localStorage.getItem('toploader:theme'); } catch {}
+  applyTheme(state.settings.theme || savedTheme || 'system');
   netBanner();
   window.toploader = { state, save }; // handy for debugging from the console
   window.addEventListener('hashchange', route);

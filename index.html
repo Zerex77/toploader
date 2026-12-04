@@ -16,11 +16,20 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="css/app.css">
+  <script>
+    // Apply the saved theme before first paint (no dark flash for light-theme users).
+    (function () {
+      var c = 'system'; try { c = localStorage.getItem('toploader:theme') || 'system'; } catch (e) {}
+      var t = c === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : c;
+      document.documentElement.dataset.theme = t;
+      if (t === 'light') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#F4F6F9');
+    })();
+  </script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#/home" aria-label="Toploader home">
-      <svg class="logo" viewBox="0 0 110 140" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3FF0D6"/><stop offset=".55" stop-color="#8B7CFF"/><stop offset="1" stop-color="#FF5FCB"/></linearGradient></defs><path d="M6 14V128Q6 134 12 134H98Q104 134 104 128V14" fill="none" stroke="#E8EDF4" stroke-width="10"/><path d="M0 6H110" stroke="#E8EDF4" stroke-width="10"/><path d="M22 22H88V40H64V118H46V40H22Z" fill="url(#lg)"/></svg>
+      <svg class="logo" viewBox="0 0 110 140" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3FF0D6"/><stop offset=".55" stop-color="#8B7CFF"/><stop offset="1" stop-color="#FF5FCB"/></linearGradient></defs><path d="M6 14V128Q6 134 12 134H98Q104 134 104 128V14" fill="none" stroke="currentColor" stroke-width="10"/><path d="M0 6H110" stroke="currentColor" stroke-width="10"/><path d="M22 22H88V40H64V118H46V40H22Z" fill="url(#lg)"/></svg>
       <span>TOPLOADER</span>
     </a>
     <div id="net" class="net" role="status" hidden>Offline · showing saved prices</div>
