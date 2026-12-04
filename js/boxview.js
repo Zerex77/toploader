@@ -107,18 +107,22 @@ export function deckBox(el, cards, { onOpen, label = 'Cards', start = 0 } = {}) 
     }
     layout(moving);
     info();
+    // Put the moving card at its final spot right away (no CSS transition), so when the
+    // animation ends nothing has to move again. The animation plays on top of that.
+    moving.style.transition = 'none';
+    place(moving, order.indexOf(moving));
     const done = () => {
-      if (d > 0 && N > S) fill(moving, (cur + S - 1) % N);
-      place(moving, order.indexOf(moving));
-      moving.style.opacity = '';
-      if (d > 0 && N > S && dur) moving.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 });
+      if (d > 0 && N > S) {
+        fill(moving, (cur + S - 1) % N);
+        if (dur) moving.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 });
+      }
+      requestAnimationFrame(() => { moving.style.transition = ''; });
       busy = false;
       if (queued) { const q = Math.sign(queued); queued -= q; step(q); }
     };
     if (!dur) return done();
-    moving.style.setProperty('--dim', d > 0 ? back.dim : 1);
     const a = moving.animate(frames, { duration: dur * 1.25, easing: 'cubic-bezier(.45,.05,.25,1)' });
-    a.onfinish = () => { done(); a.cancel(); };
+    a.onfinish = () => { a.cancel(); done(); };
     navigator.vibrate?.(6);
   }
 
