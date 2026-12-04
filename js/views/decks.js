@@ -50,6 +50,23 @@ function needWorker(box) {
   box.innerHTML = `<div class="notice">Popular decks and imports from links need the free feeds server. See the README to set it up. Pasting a decklist works now.</div>`;
 }
 
+// Open the EDHREC average deck for a Commander. Reuses the copy you already opened instead of making duplicates.
+export async function openAverageDeck(slug, name, img) {
+  const url = `https://edhrec.com/average-decks/${slug}`;
+  const have = decks().find(d => d.source?.url === url);
+  if (have) { location.hash = '#/deck/' + encodeURIComponent(have.id); return; }
+  toast('Loading average deck…');
+  try {
+    const d = await getAverageDeck(slug);
+    const rec = putRecord('deck', {
+      name: `${name} (EDHREC average)`, game: 'mtg', format: 'commander', commander: name,
+      image: img, cards: d.cards, source: { type: 'edhrec', url },
+      createdAt: new Date().toISOString(),
+    });
+    location.hash = '#/deck/' + encodeURIComponent(rec.id);
+  } catch (err) { toast("Couldn't load that deck. Try again in a moment."); }
+}
+
 async function drawHot() {
   const box = root.querySelector('#d-hot');
   if (!workerEnabled()) return needWorker(box);
@@ -60,18 +77,9 @@ async function drawHot() {
       <div class="img">${c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="">` : ''}</div>
       <span class="badge">#${i + 1}</span>
       <div class="meta"><div class="name">${esc(c.name)}</div><div class="set">${c.decks ? c.decks.toLocaleString() + ' decks' : ''}</div></div></button>`).join('')}</div>`;
-    box.onclick = async e => {
+    box.onclick = e => {
       const t = e.target.closest('[data-slug]'); if (!t) return;
-      toast('Loading average deck…');
-      try {
-        const d = await getAverageDeck(t.dataset.slug);
-        const rec = putRecord('deck', {
-          name: `${t.dataset.name} (EDHREC average)`, game: 'mtg', format: 'commander', commander: t.dataset.name,
-          image: t.dataset.img, cards: d.cards, source: { type: 'edhrec', url: `https://edhrec.com/average-decks/${t.dataset.slug}` },
-          createdAt: new Date().toISOString(),
-        });
-        location.hash = '#/deck/' + encodeURIComponent(rec.id);
-      } catch (err) { toast('Could not load deck: ' + err.message); }
+      openAverageDeck(t.dataset.slug, t.dataset.name, t.dataset.img);
     };
   } catch (e) {
     box.innerHTML = errorState('popular decks', 'pd-retry');

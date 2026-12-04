@@ -202,9 +202,14 @@ async function drawPopular() {
   const empty = !items().length;
   if (g !== 'pokemon') getHotCommanders('week').then(list => {
     if (!pop.isConnected || !list.length) return;
-    pop.innerHTML = `<h2>Popular Commanders <a class="small" href="#/decks">Browse decks</a></h2><div class="hrow snap">${list.slice(0, 12).map((c, i) => `<a class="mv" href="#/decks">
+    pop.innerHTML = `<h2>Popular Commanders <a class="small" href="#/decks">Browse decks</a></h2><div class="hrow snap">${list.slice(0, 12).map((c, i) => `<a class="mv" href="#/decks" data-slug="${esc(c.slug)}" data-name="${esc(c.name)}" data-img="${esc(c.image || '')}">
       ${c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="">` : '<img alt="">'}
       <div class="t">${esc(c.name)}</div><div class="small muted">#${i + 1}${c.decks ? ' · ' + c.decks.toLocaleString() + ' decks' : ''}</div></a>`).join('')}</div>`;
+    pop.onclick = async e => {
+      const t = e.target.closest('[data-slug]'); if (!t) return;
+      e.preventDefault();
+      (await import('./decks.js')).openAverageDeck(t.dataset.slug, t.dataset.name, t.dataset.img);
+    };
   }).catch(() => {});
   if (meta && empty) getPokemonMeta().then(list => {
     if (!meta.isConnected || !list.length) return;
