@@ -8,7 +8,7 @@ const VIS = 7;          // cards drawn at once (the rest are "deeper" in the box
 const STEP = 13;        // how much higher each card further back sits
 const SHRINK = 0.045;   // how much smaller each card further back looks
 
-export function deckBox(el, list, { onOpen, label = 'Cards', start = 0, brand = 'Toploader' } = {}) {
+export function deckBox(el, list, { onOpen, label = 'Cards', start = 0, brand = 'Toploader', theme = '' } = {}) {
   let cards = list;
   const N = cards.length;
   if (!N) { el.innerHTML = ''; return { destroy() {} }; }
@@ -33,6 +33,7 @@ export function deckBox(el, list, { onOpen, label = 'Cards', start = 0, brand = 
     </div>
   </div>`;
   const stage = el.querySelector('.dbox-stage');
+  if (theme) el.querySelector('.dbox').style.cssText = theme;
   const host = el.querySelector('.dbox-slots');
 
   // A card without a picture yet shows its name on a plain card back until the picture arrives.
@@ -164,8 +165,8 @@ export function deckBox(el, list, { onOpen, label = 'Cards', start = 0, brand = 
 
   layout();
   info();
-  // Settle the cards into the box when it opens.
-  if (!reduced()) order.forEach((s, k) => s.animate([{ transform: `translate3d(0, ${H() * 0.9}px, 0)`, opacity: 0 }, { opacity: 1, offset: 0.3 }, {}], { duration: 520, delay: (S - k) * 45, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
+  // The cards are already in the box: when it opens, the front one is pulled up out of it.
+  if (!reduced()) order[0].animate([{ transform: pose(1, +order[0].dataset.i).transform.replace(/translate3d\([^)]*\)/, 'translate3d(0, 0, 0)') }, { transform: pose(0).transform }], { duration: 560, delay: 120, easing: 'cubic-bezier(.3,.8,.25,1.08)', fill: 'backwards' });
   return {
     destroy() { el.innerHTML = ''; },
     get index() { return cur; },

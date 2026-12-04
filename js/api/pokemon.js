@@ -160,7 +160,7 @@ export async function normPokemon(c) {
     set: c.set?.name, setCode: s?.abbreviation?.official || c.set?.id?.toUpperCase(), setId: c.set?.id, series: s?.serie?.name,
     number: c.localId, setTotal: total, rarity: c.rarity, released: s?.releaseDate || null,
     type: [c.category, c.stage, c.suffix].filter(Boolean).join(' · '),
-    category: c.category, stage: c.stage || null, trainerType: c.trainerType || null, energyType: c.energyType || null,
+    category: c.category, types: c.types || [], stage: c.stage || null, trainerType: c.trainerType || null, energyType: c.energyType || null,
     legal: c.legal || null, regulationMark: c.regulationMark || null,
     image: c.image ? c.image + '/low.webp' : null, imageLarge: c.image ? c.image + '/high.webp' : null,
     variants, trend,

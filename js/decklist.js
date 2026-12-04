@@ -99,7 +99,7 @@ export async function priceDeck(deck, onProgress) {
       const ref = same[0];
       if (!best && ref) best = { name: ref.name, price: null, image: ref.image, key: ref.key };
       if (best && ref) Object.assign(best, {
-        cat: ref.category || null, stage: ref.stage || null, tt: ref.trainerType || null, et: ref.energyType || null,
+        cat: ref.category || null, pt: ref.types?.[0] || null, stage: ref.stage || null, tt: ref.trainerType || null, et: ref.energyType || null,
         // Legal in Standard if any printing with this name is.
         std: same.some(x => x.legal?.standard) ? true : same.some(x => x.legal) ? false : null,
         ace: same.some(x => /ace spec/i.test(x.rarity || '')), radiant: /^radiant /i.test(ref.name),

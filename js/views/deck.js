@@ -109,7 +109,7 @@ function draw() {
       <button class="icon-btn" id="k-menu" aria-label="More deck actions"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></button>
     </div>
     <div class="showcase">
-      <button class="sbox" id="k-showcase" aria-label="Open the ${esc(d.name)} deck box and flip through its cards">
+      <button class="sbox" id="k-showcase" style="${boxTheme(d, cv)}" aria-label="Open the ${esc(d.name)} deck box and flip through its cards">
         <span class="sbox-lid"><span class="sbox-seam"></span><span class="sbox-mark">TOPLOADER</span></span>
         <span class="sbox-body">
           <span class="sbox-window">${showcaseArt(d, cv) ? `<img src="${esc(showcaseArt(d, cv))}" alt="">` : ''}</span>
@@ -307,7 +307,7 @@ function openBox(d, cv, from) {
     $('#modal-root').appendChild(ov);
     document.body.classList.add('sheet-open');
     box = deckBox(ov.querySelector('.bo-host'), cards, {
-      label: d.name, brand: shortName(d.name),
+      label: d.name, brand: shortName(d.name), theme: boxTheme(d, cv),
       onOpen: c => { if (c.key) { close(); location.hash = '#/card/' + encodeURIComponent(c.key); } },
     });
     ov.querySelector('.dbox-stage')?.focus({ preventScroll: true });
@@ -347,3 +347,39 @@ function showcaseArt(d, cv) {
 
 // Deck names on the box: drop "(EDHREC average)" and the like.
 function shortName(n) { return String(n || 'Deck').replace(/\s*\(.*?\)\s*$/, ''); }
+
+// Each deck box takes its commander's colors (MTG color identity) or its main Pokémon type.
+const COLORS = {
+  W: ['#EFE6CF', '#C7B992'], U: ['#3F7CC0', '#1D4A80'], B: ['#4D4456', '#1F1B24'], R: ['#D2553A', '#8C2A1B'], G: ['#3F8C5A', '#1D5434'], C: ['#9E988E', '#5C5852'],
+  Lightning: ['#EBC844', '#AE8814'], Psychic: ['#9563BD', '#57307C'], Fighting: ['#C06E35', '#783B15'], Metal: ['#A6AFB9', '#5C646E'], Dragon: ['#C2A44A', '#6C5818'], Fairy: ['#E596B9', '#A64E76'],
+};
+const POKE_TYPE = { Fire: 'R', Water: 'U', Grass: 'G', Darkness: 'B', Colorless: 'C' };
+function boxColors(d, cv) {
+  if (d.game === 'mtg') {
+    const cmd = cv.lines.filter(l => l.board === 'commander' && l.info);
+    if (!cmd.length) return null;
+    const ci = new Set(cmd.flatMap(l => l.info.ci || []));
+    const list = ['W', 'U', 'B', 'R', 'G'].filter(c => ci.has(c));
+    return list.length ? list : ['C'];
+  }
+  const tally = {};
+  for (const l of cv.lines) {
+    const t = l.info?.pt || (/(Fire|Water|Grass|Lightning|Psychic|Fighting|Darkness|Metal|Fairy|Dragon) Energy/i.exec(l.name) || [])[1];
+    if (t) tally[t] = (tally[t] || 0) + l.qty * (l.info?.pt ? 2 : 1);
+  }
+  const top = Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([t]) => POKE_TYPE[t] || (COLORS[t] ? t : 'C'));
+  return top.length ? top : null;
+}
+const shade = (hex, f) => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * f).toString(16).padStart(2, '0')).join('');
+const lum = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+function boxTheme(d, cv) {
+  const list = boxColors(d, cv);
+  if (!list) return '';
+  const cs = list.map(k => COLORS[k] || COLORS.C);
+  const bg = cs.length === 1
+    ? `linear-gradient(180deg, ${cs[0][0]}, ${cs[0][1]})`
+    : `linear-gradient(125deg, ${cs.map((c, i) => `${c[0]} ${Math.round(i / (cs.length - 1) * 100)}%`).join(', ')})`;
+  const lid = `linear-gradient(180deg, ${shade(cs[0][1], 1.05)}, ${shade(cs[cs.length - 1][1], 0.78)})`;
+  const light = cs.reduce((t, c) => t + lum(c[0]), 0) / cs.length > 0.62;
+  return `--box-bg:${bg};--box-lid:${lid};--box-edge:${shade(cs[0][1], 0.45)};--box-ink:${light ? '#2A241A' : '#FFFFFF'};--box-ink2:${light ? 'rgba(42,36,26,.6)' : 'rgba(255,255,255,.7)'}`;
+}
