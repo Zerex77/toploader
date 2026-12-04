@@ -24,6 +24,23 @@ async function post(path, body) {
   return res.json();
 }
 
+// Commanders matching a name, most popular first (Scryfall's EDHREC ranking).
+export async function searchCommanders(text) {
+  const q = text.trim().replace(/"/g, '');
+  if (q.length < 2) return [];
+  const data = await get(`/cards/search?q=${encodeURIComponent(q + ' is:commander game:paper')}&order=edhrec&unique=cards`);
+  return (data?.data || []).slice(0, 12).map(c => {
+    const face = c.image_uris ? c : c.card_faces?.[0] || c;
+    return { name: c.name.split(' // ')[0], fullName: c.name, colors: c.color_identity || [], type: c.type_line || '', art: face.image_uris?.art_crop || '', image: face.image_uris?.normal || '' };
+  });
+}
+
+// EDHREC's page name for a commander, e.g. "Y'shtola, Night's Blessed" -> "yshtola-nights-blessed".
+export function edhrecSlug(name) {
+  return name.split(' // ')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
 export const MTG_FINISH_LABEL = { nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched foil' };
 
 // Search all printings of a card. Accepts plain names or Scryfall syntax (e.g. "e:mkm t:legend").

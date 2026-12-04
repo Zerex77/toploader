@@ -1,6 +1,7 @@
 // Decks hub: my decks, new/import, popular Commander decks, Pokémon meta decks.
 import { analyzeMtg, deckHash } from '../power.js';
-import { esc, money, modal, toast, errorState } from '../ui.js';
+import { esc, money, modal, toast, errorState, searchIcon, debounce } from '../ui.js';
+import { searchCommanders, edhrecSlug } from '../api/mtg.js';
 import { decks, putRecord, deleteRecord, restoreRecord } from '../store.js';
 import { swipeRow, swipeToDelete } from '../swipe.js';
 import { getPreview, setPreview } from '../preview.js';
@@ -13,6 +14,8 @@ export function render(el) {
   root = el;
   root.innerHTML = `
     <div class="row"><h1>Decks</h1><span class="spacer"></span><button class="btn primary" id="d-new">+ New deck</button></div>
+    <div class="search" style="margin-top:12px">${searchIcon}<input class="input" type="search" id="d-q" placeholder="Find a deck: search a commander or Pokémon" aria-label="Find a deck to add" enterkeyhint="search" autocomplete="off"></div>
+    <div id="d-results" aria-live="polite"></div>
     <div id="d-mine"></div>
     <h2>Popular Commander decks <span class="seg" id="d-period"><button data-p="week" class="on">Week</button><button data-p="month">Month</button><button data-p="year">Year</button></span></h2>
     <div id="d-hot"></div>
@@ -25,7 +28,39 @@ export function render(el) {
     root.querySelectorAll('#d-period button').forEach(x => x.classList.toggle('on', x === b));
     drawHot();
   };
+  root.querySelector('#d-q').addEventListener('input', debounce(e => findDecks(e.target.value), 300));
   drawMine(); drawHot(); drawPokeMeta();
+}
+
+// Search for decks to add: Commanders (opens their average deck as a preview) and Pokémon meta decks.
+let findSeq = 0;
+async function findDecks(text) {
+  const out = root.querySelector('#d-results');
+  const q = text.trim();
+  const seq = ++findSeq;
+  if (q.length < 2) { out.innerHTML = ''; return; }
+  out.innerHTML = '<div class="skeleton" style="height:64px;margin-top:10px"></div>';
+  const [cmd, meta] = await Promise.all([
+    searchCommanders(q).catch(() => null),
+    workerEnabled() ? getPokemonMeta().catch(() => []) : [],
+  ]);
+  if (seq !== findSeq || !root.isConnected) return;
+  const words = q.toLowerCase().split(/\s+/);
+  const poke = (meta || []).filter(d => words.every(w => d.name.toLowerCase().includes(w))).slice(0, 6);
+  if (cmd === null && !poke.length) { out.innerHTML = '<p class="small muted" style="margin:10px 2px">Search isn\'t reachable right now. Try again in a moment.</p>'; return; }
+  if (!(cmd || []).length && !poke.length) { out.innerHTML = `<p class="small muted" style="margin:10px 2px">No commanders or Pokémon decks match “${esc(q)}”.</p>`; return; }
+  const pip = c => `<span class="pip pip-${c.toLowerCase()}" aria-hidden="true"></span>`;
+  out.innerHTML = `<div class="list find">${(cmd || []).map(c => `<button class="li" data-cmd="${esc(c.name)}" data-img="${esc(c.image)}">
+      ${c.art ? `<img class="art-thumb" src="${esc(c.art)}" alt="" loading="lazy">` : ''}
+      <div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${c.colors.length ? c.colors.map(pip).join('') : '<span class="pip pip-c" aria-hidden="true"></span>'} Commander</div></div>
+      <div class="v small">Average deck ›</div></button>`).join('')}
+    ${poke.map(d => `<a class="li" target="_blank" rel="noopener" href="${esc(d.url)}">
+      <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">Pokémon · ${esc(d.share || 'meta deck')}</div></div><div class="v small">Lists ↗</div></a>`).join('')}</div>`;
+  out.onclick = e => {
+    const b = e.target.closest('[data-cmd]'); if (!b) return;
+    if (!workerEnabled()) return toast('Popular decks need the feeds server.');
+    openAverageDeck(edhrecSlug(b.dataset.cmd), b.dataset.cmd, b.dataset.img);
+  };
 }
 
 export function refresh() { if (root?.isConnected) drawMine(); }

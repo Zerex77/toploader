@@ -930,3 +930,9 @@ h2 small, .label, .eyebrow, .nx .k, .news-item .src, .lcd-k, .h-value .label, .d
 .swipe > .li { position: relative; z-index: 1; background: var(--panel); touch-action: pan-y; padding-left: 12px; padding-right: 12px; }
 .list:has(> .swipe) { padding: 0; overflow: hidden; }
 .list > .swipe + .swipe > .li { border-top: 1px solid var(--line-soft); }
+/* Deck search */
+.list.find { margin-top: 10px; }
+.find button.li { width: 100%; text-align: left; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.art-thumb { width: 58px; height: 42px; object-fit: cover; border-radius: 8px; flex: none; }
+.pip { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 3px; vertical-align: -1px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); }
+.pip-w { background: #F2E6C2; } .pip-u { background: #3F7CC0; } .pip-b { background: #4D4456; } .pip-r { background: #D2553A; } .pip-g { background: #3F8C5A; } .pip-c { background: #9E988E; }

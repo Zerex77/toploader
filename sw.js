@@ -1,5 +1,5 @@
 // Offline shell cache. Bump VERSION after deploying changes so phones pick them up.
-const VERSION = 'toploader-v31';
+const VERSION = 'toploader-v32';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/motion.js', 'js/boxview.js', 'js/preview.js', 'js/swipe.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   'js/app.js', 'js/config.js', 'js/ui.js', 'js/store.js', 'js/supa.js', 'js/scanner.js', 'js/decklist.js',
   'js/api/cards.js', 'js/api/pokemon.js', 'js/api/mtg.js', 'js/api/feeds.js',
