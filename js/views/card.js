@@ -63,6 +63,10 @@ function draw() {
   const ownedQty = mine.reduce((s, i) => s + (i.qty || 1), 0);
   const ownedVal = mine.reduce((s, i) => s + itemTotal(i), 0);
   const t = c.trend;
+  const vs = (c.variants || []);
+  const cur = vs.find(v => v.finish === finish) || vs[0];
+  const want = wantFor(key);
+  const buy = (c.buy || [])[0];
   root.innerHTML = `
     <div class="navbar"><a class="back-btn" href="#/collection" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><span class="spacer"></span></div>
     <div class="detail">
@@ -70,37 +74,52 @@ function draw() {
       <div>
         <div class="row wrap">${gameChip(c.game)}${c.rarity ? `<span class="chip">${esc(c.rarity)}</span>` : ''}</div>
         <h1 style="margin-top:8px">${esc(c.name)}</h1>
-        <p class="sub">${esc(c.set || '')} · #${esc(c.number || '')}${c.setTotal ? '/' + esc(c.setTotal) : ''}${c.released ? ' · ' + esc(c.released) : ''}</p>
-        ${c.type ? `<p class="small muted" style="margin-top:-8px">${esc(c.type)}</p>` : ''}
+        <p class="sub" style="margin-bottom:0">${esc(c.set || '')} · #${esc(c.number || '')}${c.setTotal ? '/' + esc(c.setTotal) : ''}${c.released ? ' · ' + esc(c.released.slice(0, 4)) : ''}</p>
 
-        <div class="panel">
-          <table class="price-table"><thead><tr><th>Finish</th><th>Low</th><th>Market</th></tr></thead><tbody>
-            ${(c.variants || []).map(v => `<tr><td>${esc(v.label || finishLabel(c.game, v.finish))}${v.estimated ? ' <span class="small muted">(est.)</span>' : ''}</td><td class="muted">${money(v.low)}</td><td><b>${money(v.market)}</b></td></tr>`).join('') || '<tr><td colspan="3" class="muted">No market price available</td></tr>'}
-          </tbody></table>
-          ${t ? `<div class="small muted" style="margin-top:10px">Cardmarket averages (EUR): 1-day €${t.avg1?.toFixed(2) ?? '—'} · 7-day €${t.avg7?.toFixed(2) ?? '—'} · 30-day €${t.avg30?.toFixed(2) ?? '—'}
-            ${t.avg7 && t.avg30 ? ` · <span class="delta ${t.avg7 >= t.avg30 ? 'up' : 'down'}">${pct((t.avg7 - t.avg30) / t.avg30)} vs 30d</span>` : ''}</div>` : ''}
-          ${c.priceUpdated ? `<div class="small muted" style="margin-top:6px">Source updated ${esc(c.priceUpdated)}</div>` : ''}
+        <div class="price-hero"><span class="big" id="d-price">${cur?.market != null ? money(cur.market) : '—'}</span>
+          <span class="small muted">market price${vs.length > 1 && cur ? ' · ' + esc(cur.label || finishLabel(c.game, cur.finish)) : ''}</span>
+          <button class="hint-i" id="d-what" aria-label="What is market price?">i</button></div>
+        ${vs.length > 1 ? `<div class="pills" id="d-fins" role="radiogroup" aria-label="Finish" style="margin-top:10px">${vs.map(v => `<button type="button" role="radio" aria-checked="${v.finish === finish}" class="${v.finish === finish ? 'on' : ''}" data-f="${esc(v.finish)}">${esc(v.label || finishLabel(c.game, v.finish))}${v.market != null ? `<small>${money(v.market)}</small>` : ''}</button>`).join('')}</div>` : ''}
+
+        ${ownedQty ? `<a class="own-summary" href="#d-copies"><span class="status have"></span><span>You own <b>${ownedQty}</b> · worth <b class="mono">${money(ownedVal)}</b></span><span class="spacer"></span><span class="small muted">See copies ›</span></a>` : ''}
+
+        <div class="actions-row">
+          <button class="btn primary" id="d-add">+ Add${mine.length ? ' another' : ' to collection'}</button>
+          <button class="btn ${want ? 'on-want' : ''}" id="d-want" aria-pressed="${!!want}">${want ? '♥ Wanted' : '♡ Want'}</button>
+          ${buy ? `<a class="btn" target="_blank" rel="noopener" href="${esc(buy.url)}">Buy ↗</a>` : ''}
         </div>
+        ${want?.target != null ? `<p class="small muted" style="margin:0">You'll get an alert at ${money(want.target)} or less.</p>` : ''}
 
-        <h2>Price history
-          <select class="input" id="d-finish" style="width:auto;padding:6px 10px">${(c.variants || []).map(v => `<option value="${esc(v.finish)}" ${v.finish === finish ? 'selected' : ''}>${esc(v.label || v.finish)}</option>`).join('')}</select></h2>
+        <h2>Price history</h2>
         <div class="panel"><div style="height:120px" id="d-chart"></div><div class="small muted" id="d-chart-cap" style="margin-top:8px"></div></div>
 
-        <h2>Your copies <small>${ownedQty ? `${ownedQty} owned · ${money(ownedVal)}` : 'none yet'}</small></h2>
-        <div class="list">${mine.map(i => `<div class="li" data-id="${esc(i.id)}">
-          <div class="grow"><div class="t">${esc(finishLabel(i.game, i.finish))} · ${esc(i.condition || 'NM')}${i.grade ? ' · ' + esc(i.grade) : ''} <span class="muted">×${i.qty}</span></div>
-          <div class="s">${i.binder ? esc(i.binder) + ' · ' : ''}${i.paid != null ? 'paid ' + money(i.paid) + ' each' : 'tap to edit'}${i.value != null ? ' · custom value' : ''}</div></div>
-          <div class="v">${money(unitValue(i))}<small class="muted">each</small></div></div>`).join('')}</div>
-        <div class="row" style="margin-top:10px"><button class="btn primary grow" id="d-add">+ Add ${mine.length ? 'another copy' : 'to collection'}</button>
-          <button class="btn ${wantFor(key) ? 'on-want' : ''}" id="d-want">${wantFor(key) ? `♥ Wanted${wantFor(key).target != null ? ' · ≤' + money(wantFor(key).target) : ''}` : '♡ Want'}</button></div>
+        ${mine.length ? `<h2 id="d-copies">Your copies <small>tap to edit or remove</small></h2>
+        <div class="list">${mine.map(i => `<button class="li" style="width:100%;text-align:left;background:none;border-left:0;border-right:0;border-top:0;color:inherit;font:inherit" data-id="${esc(i.id)}">
+          <div class="grow"><div class="t">${i.qty > 1 ? `<span class="mono">${i.qty}×</span> ` : ''}${esc(finishLabel(i.game, i.finish))} · ${esc(i.condition || 'NM')}${i.grade ? ' · ' + esc(i.grade) : ''}</div>
+          <div class="s">${[i.binder, i.paid != null ? 'paid ' + money(i.paid) + ' each' : '', i.value != null ? 'your value' : ''].filter(Boolean).map(esc).join(' · ') || 'No binder'}</div></div>
+          <div class="v">${money(unitValue(i))}<small class="muted">each</small></div></button>`).join('')}</div>` : ''}
 
-        <h2>Where to buy / check sales</h2>
-        <div class="row wrap">${(c.buy || []).map(b => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(b.url)}">${esc(b.name)} ↗</a>`).join('')}</div>
+        <details class="more" style="margin-top:18px"><summary>Price details <span class="muted">all finishes, Cardmarket, where to check</span></summary>
+          <table class="price-table"><thead><tr><th>Finish</th><th>Low</th><th>Market</th></tr></thead><tbody>
+            ${vs.map(v => `<tr><td>${esc(v.label || finishLabel(c.game, v.finish))}${v.estimated ? ' <span class="small muted">(est.)</span>' : ''}</td><td class="muted">${money(v.low)}</td><td><b>${money(v.market)}</b></td></tr>`).join('') || '<tr><td colspan="3" class="muted">No market price available</td></tr>'}
+          </tbody></table>
+          ${t ? `<p class="small muted">Cardmarket (Europe) averages: 1-day €${t.avg1?.toFixed(2) ?? '—'} · 7-day €${t.avg7?.toFixed(2) ?? '—'} · 30-day €${t.avg30?.toFixed(2) ?? '—'}${t.avg7 && t.avg30 ? ` · <span class="delta ${t.avg7 >= t.avg30 ? 'up' : 'down'}">${pct((t.avg7 - t.avg30) / t.avg30)} vs 30-day</span>` : ''}</p>` : ''}
+          ${c.priceUpdated ? `<p class="small muted">Prices from TCGplayer, updated ${esc(c.priceUpdated)}.</p>` : ''}
+          <div class="row wrap" style="margin-top:8px">${(c.buy || []).map(b => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(b.url)}">${esc(b.name)} ↗</a>`).join('')}</div>
+        </details>
       </div>
     </div>`;
-  root.querySelector('#d-add').onclick = () => openAddSheet(c);
+  root.querySelector('#d-add').onclick = () => openAddSheet(c, { defaults: { finish } });
   root.querySelector('#d-want').onclick = () => openWantSheet(c);
-  root.querySelector('#d-finish')?.addEventListener('change', e => { finish = e.target.value; drawChart(); });
+  root.querySelector('#d-what').onclick = () => modal(`<h3>Market price <button class="btn sm" data-close>Got it</button></h3>
+    <p>What this card has recently sold for on TCGplayer, the biggest US card marketplace. It's updated every day and is for an ungraded copy in near-mint condition.</p>
+    <p class="small muted">Played cards usually sell for less, and graded slabs for more. You can set your own value for any copy.</p>`);
+  root.querySelector('#d-fins')?.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    finish = b.dataset.f;
+    draw();
+  });
+  root.querySelector('.own-summary')?.addEventListener('click', e => { e.preventDefault(); root.querySelector('#d-copies')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   root.querySelectorAll('[data-id]').forEach(row => row.onclick = () => openEditItem(mine.find(i => i.id === row.dataset.id)));
   drawChart();
 }

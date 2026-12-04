@@ -1,7 +1,7 @@
 // Collection browser: filter by game/binder/text, sort, grid or list, totals, add & export.
 import { esc, money, searchIcon, debounce } from '../ui.js';
 import { items, unitValue, itemTotal, state, save } from '../store.js';
-import { openSearch, binders } from './add.js';
+import { openSearch, openAddMenu, binders } from './add.js';
 import { openImport } from './import.js';
 import { binderNav } from './binder-nav.js';
 import { tile } from './home.js';
@@ -24,7 +24,7 @@ export function render(el) {
   const st = state.settings;
   root.innerHTML = `
     ${binderNav('cards')}
-    <div class="row"><h1>Binder</h1><span class="spacer"></span><button class="btn" id="c-import">Import</button><button class="btn primary" id="c-add">+ Add card</button></div>
+    <div class="row"><h1>Collection</h1><span class="spacer"></span><button class="btn primary" id="c-add">+ Add cards</button></div>
     <p class="sub" id="c-sum"></p>
     <div class="search">${searchIcon}<input class="input" type="search" id="c-q" placeholder="Filter by name, set or number" value="${esc(q)}" aria-label="Filter your binder" enterkeyhint="search"></div>
     <div class="row wrap" style="margin:10px 0">
@@ -38,8 +38,7 @@ export function render(el) {
     <div id="c-out" style="margin-top:12px"></div>
     <div class="row" style="justify-content:center;margin-top:20px"><button class="btn sm" id="c-csv">Export CSV</button></div>`;
 
-  root.querySelector('#c-add').onclick = () => openSearch();
-  root.querySelector('#c-import').onclick = () => openImport();
+  root.querySelector('#c-add').onclick = () => openAddMenu();
   root.querySelector('#c-q').addEventListener('input', debounce(e => { q = e.target.value; draw(); }, 150));
   root.querySelector('#c-game').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.game = b.dataset.g; save(); render(root); };
   root.querySelector('#c-view').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.view = b.dataset.v; save(); render(root); };

@@ -40,7 +40,10 @@ export async function render(el) {
       <div class="scan-top">
         <a class="icon-btn" href="#/home" aria-label="Close scanner"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
         <div class="seg glass" id="sc-game"><button data-g="pokemon" class="${game === 'pokemon' ? 'on' : ''}">Pokémon</button><button data-g="mtg" class="${game === 'mtg' ? 'on' : ''}">MTG</button></div>
-        <label class="icon-btn" aria-label="Scan from a photo"><input type="file" accept="image/*" id="sc-file" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><circle cx="12" cy="12" r="3.5"/></svg></label>
+        <div class="row" style="gap:8px">
+          <label class="icon-btn" aria-label="Scan from a photo" title="Scan from a photo"><input type="file" accept="image/*" id="sc-file" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><circle cx="12" cy="12" r="3.5"/></svg></label>
+          <button class="icon-btn" id="sc-help" aria-label="How scanning works" title="How scanning works"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.5"/></svg></button>
+        </div>
       </div>
       <div class="scan-status glass" id="sc-hint" role="status">Starting camera…</div>
       <button class="shutter" id="sc-shoot" aria-label="Scan card now" disabled></button>
@@ -48,11 +51,11 @@ export async function render(el) {
         <div id="sc-out"></div>
         <div id="sc-tray"></div>
         <div class="scan-opts glass">
-          <div class="seg" id="sc-mode"><button data-m="single">Single</button><button data-m="bulk">Bulk</button></div>
-          <button id="sc-lock" type="button"></button>
-          <label class="${autoOn() ? 'on' : ''}" id="sc-auto-l"><input type="checkbox" id="sc-auto" ${autoOn() ? 'checked' : ''}> Auto</label>
+          <div class="seg" id="sc-mode" role="radiogroup" aria-label="Scan mode"><button data-m="single" role="radio">One card</button><button data-m="bulk" role="radio">Pile</button></div>
+          <button id="sc-lock" type="button" title="Scanning cards from one set? Lock it for faster, more accurate reads"></button>
           <button id="sc-search" type="button">Search</button>
         </div>
+        <div class="mode-help" id="sc-mode-help"></div>
       </div>
     </div>`;
 
@@ -70,7 +73,7 @@ export async function render(el) {
     resume(); drawOpts(); drawTray(); hint();
   };
   root.querySelector('#sc-lock').onclick = pickLock;
-  root.querySelector('#sc-auto').onchange = e => { state.settings.autoScan = e.target.checked; save(); root.querySelector('#sc-auto-l').classList.toggle('on', e.target.checked); resume(); hint(); };
+  root.querySelector('#sc-help').onclick = () => coach();
   root.querySelector('#sc-shoot').onclick = () => shoot();
   root.querySelector('#sc-file').onchange = async e => { const f = e.target.files[0]; if (f) analyze(await cropFromFile(f), { manual: true }); e.target.value = ''; };
   root.querySelector('#sc-search').onclick = () => openSearch({ game, onPick: bulk() ? c => { addToTray(c, { conf: true }); } : undefined });
@@ -86,6 +89,7 @@ export async function render(el) {
   if (game === 'pokemon') loadPokemonNames();
   drawOpts(); drawTray();
   if (session().lock) setLock(session().lock, { quiet: true });
+  if (!state.settings.scanCoached) coach();
   startCamera();
 }
 
@@ -95,19 +99,23 @@ function hint(text, lock = false) {
   const h = root?.querySelector('#sc-hint');
   if (!h) return;
   if (!text && Date.now() < flashUntil) return;
-  const t = text || (autoOn() ? (bulk() ? 'Bulk · next card when ready' : 'Hold a card in the frame') : 'Line up the card, then tap');
+  const t = text || (autoOn() ? (bulk() ? 'Swap in the next card' : 'Hold a card inside the corners') : 'Line up the card, then tap the button');
   h.innerHTML = `<i></i>${esc(t)}`;
   h.classList.toggle('lock', lock);
 }
 
 function drawOpts() {
   if (!root?.isConnected) return;
-  root.querySelectorAll('#sc-mode button').forEach(b => b.classList.toggle('on', b.dataset.m === (bulk() ? 'bulk' : 'single')));
+  root.querySelectorAll('#sc-mode button').forEach(b => { const on = b.dataset.m === (bulk() ? 'bulk' : 'single'); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  root.querySelector('#sc-mode-help').textContent = bulk()
+    ? 'Pile: keep swapping cards. Each one lands in the tray, then add them all at once.'
+    : 'One card: hold it in the frame. Its page opens as soon as it\'s read.';
   const lk = root.querySelector('#sc-lock');
   const l = session().lock;
   lk.style.display = bulk() ? '' : 'none';
   lk.classList.toggle('on', !!l);
-  lk.textContent = l ? `Set: ${l.short || l.name}` : 'Set: any';
+  lk.textContent = l ? `✓ ${l.short || l.name}` : 'Same set?';
+  lk.setAttribute('aria-label', l ? `Locked to ${l.name}. Tap to change` : 'Lock to one set for faster scanning');
 }
 
 async function startCamera() {
@@ -300,13 +308,13 @@ function drawTray() {
       <div><b class="mono">${n}</b> <span class="muted">card${n === 1 ? '' : 's'}</span> · <span class="mono">${money(value)}</span>${flagged ? ` · <span class="flag">${flagged} to check</span>` : ''}</div>
       <span class="spacer"></span>
       <button class="chip ${fm ? 'on' : ''}" id="tr-fin" data-f="${finishBtn[0]}">${finishBtn[1]}</button>
-      ${n ? '<button class="btn sm primary" id="tr-done">Review</button>' : ''}
+      ${n ? `<button class="btn sm primary" id="tr-done">Review &amp; add</button>` : ''}
     </div>
     ${s.suggest ? `<button class="chip suggest" id="tr-suggest">Lock to ${esc(s.suggest.name)}? Faster for this pile</button>` : ''}
     ${n ? `<div class="tray-strip">${s.items.slice(0, 40).map(i => `<button class="tr-item ${i.conf ? '' : 'warn'}" data-i="${i.id}">
       ${i.card ? `<img src="${esc(i.card.image || '')}" alt="">` : `<img src="${i.shot}" alt="">`}
       ${i.qty > 1 ? `<span class="q">×${i.qty}</span>` : ''}${i.conf ? '' : '<span class="w">?</span>'}</button>`).join('')}</div>`
-      : '<div class="small muted" style="padding:2px 2px 4px">Cards you scan land here. Keep feeding the pile.</div>'}
+      : '<div class="small muted" style="padding:2px 2px 4px">Scanned cards collect here. Tap one to fix it; nothing is added until you review.</div>'}
   </div>`;
 }
 
@@ -432,7 +440,7 @@ function review() {
     <label class="field"><span>Binder</span><input class="input" id="rv-binder" list="rv-bl" placeholder="No binder" value="${esc(s.binder || '')}"><datalist id="rv-bl">${bs.map(b => `<option value="${esc(b)}">`).join('')}</datalist></label>
     <label class="field"><span>Condition</span><select class="input" id="rv-cond">${['NM', 'LP', 'MP', 'HP', 'DMG'].map(c => `<option ${c === (s.condition || 'NM') ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
     <div class="list" style="max-height:38vh;overflow:auto">${ok.map(i => `<div class="li"><img class="thumb" src="${esc(i.card.image || '')}" alt=""><div class="grow"><div class="t">${i.qty > 1 ? `<span class="mono">${i.qty}×</span> ` : ''}${esc(i.card.name)}</div><div class="s">${esc(i.card.set || '')} · #${esc(i.card.number || '')} · ${esc(finishLabel(i.card.game, i.finish || defaultFinish(i.card)))}</div></div><div class="v">${money(priceOf(i))}</div></div>`).join('')}</div>
-    <button class="btn primary block" id="rv-add" style="margin-top:12px" ${n ? '' : 'disabled'}>Add ${n} to Binder</button>
+    <button class="btn primary block" id="rv-add" style="margin-top:12px" ${n ? '' : 'disabled'}>Add ${n} to collection</button>
     <button class="btn block" id="rv-clear" style="margin-top:6px">Clear tray</button>`);
   m.el.querySelector('#rv-add').onclick = () => {
     const binder = m.el.querySelector('#rv-binder').value.trim();
@@ -447,4 +455,32 @@ function review() {
     m.close();
     if (await confirmBox(`Clear ${items.length} scanned card${items.length === 1 ? '' : 's'} without adding them?`, 'Clear')) { s.items = []; save(); drawTray(); }
   };
+}
+
+// First-time guide (and the ? button): how the two modes work, plus the auto-capture switch.
+function coach() {
+  const wrap = root.querySelector('.scan-wrap');
+  wrap.querySelector('.coach')?.remove();
+  const el = document.createElement('div');
+  el.className = 'coach';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-labelledby', 'coach-t');
+  el.innerHTML = `<div class="card">
+    <h3 id="coach-t">Scanning cards</h3>
+    <ol>
+      <li><b>Hold a card inside the corners.</b> It's read automatically, no button needed. The corners light up when it's locked.</li>
+      <li><b>One card</b> opens that card so you can add it. <b>Pile</b> is for stacks: keep swapping cards, then tap <i>Review &amp; add</i>.</li>
+      <li>Scanning a pile from one set? Tap <b>Same set?</b> and pick it. Toploader then only reads the card number, which is faster and more accurate.</li>
+    </ol>
+    <label class="row" style="gap:10px;margin:0 0 16px;color:#C6CFDB;font-size:14px"><input type="checkbox" id="coach-auto" ${autoOn() ? 'checked' : ''}> Scan automatically (turn off to use the round button instead)</label>
+    <button class="btn primary block" id="coach-ok">Got it</button>
+  </div>`;
+  wrap.appendChild(el);
+  analyze.paused = true;
+  el.querySelector('#coach-auto').onchange = e => { state.settings.autoScan = e.target.checked; save(); };
+  const done = () => { state.settings.scanCoached = true; save(); el.remove(); resume(); hint(); };
+  el.querySelector('#coach-ok').onclick = done;
+  el.addEventListener('keydown', e => { if (e.key === 'Escape') done(); });
+  setTimeout(() => el.querySelector('#coach-ok').focus(), 50);
 }

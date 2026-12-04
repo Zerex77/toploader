@@ -2,9 +2,10 @@
 import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast } from '../ui.js';
 import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state, priceAlerts, dismissAlert } from '../store.js';
 import { refreshPrices } from '../api/cards.js';
-import { openSearch } from './add.js';
+import { openSearch, openAddMenu } from './add.js';
+import { searchBox, wireSearch } from './usearch.js';
 
-let root, range = 30;
+let root, range = 30, searching = false;
 const RANGES = [[7, '7D'], [30, '30D'], [90, '90D'], [365, '1Y'], [0, 'ALL']];
 
 export function render(el) { root = el; draw(); }
@@ -15,7 +16,8 @@ export async function onPull() {
   try { const n = await refreshPrices(); toast(`Prices updated for ${n} cards`); }
   catch (e) { toast("Couldn't update prices. Try again in a moment."); }
 }
-export function refresh() { if (root?.isConnected) draw(); }
+// Don't redraw under someone who's typing a search; the results update themselves.
+export function refresh() { if (root?.isConnected && !searching) draw(); }
 
 // % change for a card over ~7 days: our own history first, then Cardmarket averages (Pokémon).
 export function cardMove(item) {
@@ -65,9 +67,11 @@ function draw() {
   const gain = p.cost ? p.total - p.cost : null;
 
   root.innerHTML = `
+    ${searchBox('hs')}
     <div class="hero">
       <div class="row"><div class="label">Portfolio value</div><span class="spacer"></span>
-        <button class="btn sm" id="h-refresh" aria-label="Refresh prices">Refresh</button></div>
+        <button class="btn sm" id="h-refresh" aria-label="Refresh prices">Refresh</button>
+        <button class="btn sm primary" id="h-addcards">+ Add cards</button></div>
       <div class="big">${money(p.total)}</div>
       <div class="row wrap" style="gap:8px">${change != null ? deltaHtml(change, prevSnap.total) + ` <span class="small muted">past ${rangeLabel.toLowerCase()}</span>` : ''}</div>
       <div class="chart-wrap">${sparkline(s.map(x => ({ d: x.day, v: x.total })), { w: 600, h: 150, holo: true })}</div>
@@ -89,6 +93,8 @@ function draw() {
     <h2>Most valuable <a class="small" href="#/collection">See all</a></h2>
     <div class="grid">${valuable.map(r => tile(r.i, r.unit)).join('')}</div>`;
 
+  wireSearch(root, 'hs', { onActive: a => { searching = a; } });
+  root.querySelector('#h-addcards').onclick = () => openAddMenu();
   root.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = e => { e.preventDefault(); dismissAlert(b.dataset.dismiss, Number(b.dataset.p)); });
   root.querySelector('#h-ranges').onclick = e => { const b = e.target.closest('button[data-r]'); if (b) { range = Number(b.dataset.r); draw(); } };
   root.querySelector('#h-refresh').onclick = async e => {

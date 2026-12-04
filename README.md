@@ -152,3 +152,16 @@ Desktop (≥1000px) uses a left navigation rail. Motion respects "reduce motion"
   by an inline script in `index.html` before first paint.
 - **`privacy.html`**: what's stored on the device and in Supabase, the services the app contacts, camera
   processing, rate-limit counters, deletion. Linked from the account sheet and the sign-up form.
+
+## v2.2: easier to use
+
+- **Navigation**: Collection (was Binder) with a Cards / Sets / Wishlist switcher; Home search covers your
+  collection and every card (`js/views/usearch.js`); the gear icon opens Settings.
+- **Adding**: one *Add cards* menu (scan / search / import); **+** on any search result adds a copy instantly
+  (Undo); the add form is finish + quantity + condition, with the rest under *More details*.
+- **Card page**: price first (with an explainer), what you own, Add / Want / Buy; full price table folded away.
+- **Deck page**: one-line summary, cards grouped by type with Owned / Missing marks, secondary actions in ⋯,
+  card removal behind *Remove cards from the list*.
+- **Scanner**: *One card* / *Pile* modes with a line of explanation, *Same set?* lock, *Review & add*,
+  first-time guide (also behind **?**).
+- Sheets now close when you change screens.

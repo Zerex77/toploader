@@ -535,3 +535,80 @@ body.scanning #toast { bottom: auto; top: calc(var(--safe-t) + 70px); }
 }
 :root[data-theme="light"] body.scanning { background: #07090D; }
 .brand .logo { color: var(--text); }
+
+/* =====================================================================
+   v2.2 usability: pills, stepper, details fold, quick add, menus,
+   segmented switcher, universal search, card/deck page summaries.
+   ===================================================================== */
+.pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.pills button { min-height: 44px; padding: 7px 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 10px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; line-height: 1.2; transition: border-color .15s, background .15s; }
+.pills button small { font-family: var(--f-mono); font-size: 12px; color: var(--muted); margin-top: 2px; }
+.pills button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); box-shadow: inset 0 0 0 1px var(--accent); }
+.pills button.on small { color: var(--text-2); }
+.pills.tight { gap: 4px; flex-wrap: nowrap; }
+.pills.tight button { flex: 1; align-items: center; padding: 7px 0; font-size: 13px; min-width: 0; }
+.stepper { display: grid; grid-template-columns: 44px 1fr 44px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
+.stepper button { border: 0; background: none; color: var(--text); font-size: 20px; cursor: pointer; min-height: 44px; }
+.stepper button:active { background: var(--panel-2); }
+.stepper .input { border: 0; border-radius: 0; text-align: center; padding: 0; background: none; -moz-appearance: textfield; }
+.stepper .input::-webkit-inner-spin-button, .stepper .input::-webkit-outer-spin-button { -webkit-appearance: none; }
+details.more { margin: 6px 0 2px; border-top: 1px solid var(--line); padding-top: 4px; }
+details.more summary { cursor: pointer; padding: 10px 0; font-weight: 500; list-style: none; display: flex; align-items: center; gap: 8px; }
+details.more summary::-webkit-details-marker { display: none; }
+details.more summary::before { content: ''; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; margin-right: 4px; }
+details.more[open] summary::before { transform: rotate(45deg); }
+details.more summary .muted { font-weight: 400; font-size: 13px; }
+
+.li .qa { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel-2); color: var(--accent-text); font-size: 22px; line-height: 1; cursor: pointer; display: grid; place-items: center; margin-left: 4px; transition: transform .1s, background .15s; }
+.li .qa:active { transform: scale(.9); }
+.li .qa.done { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-size: 16px; }
+.owned-badge { display: inline-block; font-size: 11px; font-weight: 600; color: var(--up); background: color-mix(in srgb, var(--up) 12%, transparent); padding: 1px 6px; border-radius: 999px; vertical-align: 2px; margin-left: 4px; }
+
+/* Big segmented switcher (Cards / Sets / Wishlist). */
+.switcher { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin: 0 0 16px; }
+.switcher a { text-align: center; padding: 9px 4px; border-radius: 9px; color: var(--muted); font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; }
+.switcher a.on { background: var(--panel-2); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .2), inset 0 0 0 1px var(--line); }
+.switcher .count { font-family: var(--f-mono); font-size: 11px; color: var(--muted); }
+.switcher .count.hot { color: var(--bg); background: var(--up); border-radius: 8px; padding: 0 6px; }
+
+/* Universal search (Home). */
+.usearch { position: relative; margin: 4px 0 18px; }
+.usearch .input { padding-left: 42px; min-height: 48px; font-size: 16px; border-radius: 12px; }
+.usearch svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; stroke: var(--muted); fill: none; stroke-width: 2; }
+.us-results { margin: -8px 0 18px; }
+.us-results h4 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+/* Action menu (⋯). */
+.menu-list { display: grid; gap: 2px; }
+.menu-list button, .menu-list a { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; border-radius: 8px; cursor: pointer; min-height: 48px; }
+.menu-list button:hover, .menu-list a:hover { background: var(--panel-2); }
+.menu-list .danger { color: var(--down); }
+.menu-list svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
+
+/* Card page summary */
+.own-summary { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--up) 9%, var(--panel)); border: 1px solid color-mix(in srgb, var(--up) 30%, var(--line)); margin: 12px 0; }
+.own-summary b { font-weight: 600; }
+.price-hero { display: flex; align-items: baseline; gap: 10px; margin: 10px 0 2px; flex-wrap: wrap; }
+.price-hero .big { font-family: var(--f-mono); font-size: 34px; font-weight: 600; letter-spacing: -1px; }
+.hint-i { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-strong); color: var(--muted); font-size: 11px; font-weight: 700; cursor: help; vertical-align: 2px; background: none; padding: 0; }
+.actions-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; margin: 14px 0 6px; }
+
+/* Deck page */
+.deck-summary { font-size: 15px; color: var(--text-2); margin: 4px 0 0; }
+.deck-summary b { color: var(--text); }
+.deck-group { margin-top: 14px; }
+.deck-group h4 { display: flex; justify-content: space-between; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.status { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
+.status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.status.have { color: var(--up); } .status.part { color: #E0A21B; } .status.miss { color: var(--down); }
+
+/* Scanner coach marks */
+.coach { position: absolute; inset: 0; z-index: 40; background: rgba(7, 9, 13, .82); display: grid; place-items: center; padding: 24px; }
+.coach .card { max-width: 340px; padding: 20px; border-radius: 14px; background: #0D1117; border: 1px solid #1C2430; color: #E8EDF4; }
+.coach h3 { margin: 0 0 10px; font-size: 18px; }
+.coach ol { margin: 0 0 16px; padding-left: 20px; color: #C6CFDB; line-height: 1.5; }
+.coach li { margin: 6px 0; }
+.mode-help { font-size: 12.5px; color: #C6CFDB; text-align: center; padding: 6px 10px 0; }
+.scan-opts { grid-template-columns: auto 1fr auto; }
+.scan-opts .seg button { padding: 6px 12px; }
+#sc-lock.on { color: #3FF0D6; }

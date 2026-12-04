@@ -1,5 +1,5 @@
 // Deck view: ownership vs collection, cost to complete, where to buy, edit.
-import { esc, money, toast, confirmBox, timeAgo } from '../ui.js';
+import { esc, money, toast, confirmBox, timeAgo, pageHeader } from '../ui.js';
 import { getRecord, putRecord, deleteRecord, restoreRecord, addWant, batch, state } from '../store.js';
 import { coverage, priceDeck, tcgplayerMassEntry, toText, isBasic } from '../decklist.js';
 import { openSearch } from './add.js';
@@ -12,9 +12,9 @@ let meta = null, analyzing = false;
 let root, id, filter = 'all', pricing = false;
 
 export function render(el, param) {
-  root = el; id = param; filter = 'all';
+  root = el; id = param; filter = 'all'; editing = false;
   const rec = getRecord(id);
-  if (!rec) { root.innerHTML = '<div class="empty"><b>Deck not found</b><a href="#/decks">Back to decks</a></div>'; return; }
+  if (!rec) { root.innerHTML = `${pageHeader('Deck', { back: '#/decks' })}<div class="empty"><b>This deck isn't here</b>It may have been deleted on another device.</div>`; return; }
   draw();
   // Older decks were priced before stats existed: price again to get card types, costs and roles.
   const stale = rec.data.priced && Object.values(rec.data.priced).some(x => x && (rec.data.game === 'mtg' ? x.t === undefined : x.cat === undefined));
@@ -62,79 +62,82 @@ async function runPricing() {
   if (root.isConnected) { draw(); analyze(); }
 }
 
+let editing = false;
+
+// Group lines the way players think about a deck.
+const MTG_GROUPS = ['Creature', 'Planeswalker', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Battle', 'Land'];
+const PLURAL = { Creature: 'Creatures', Planeswalker: 'Planeswalkers', Instant: 'Instants', Sorcery: 'Sorceries', Artifact: 'Artifacts', Enchantment: 'Enchantments', Battle: 'Battles', Land: 'Lands' };
+function groupOf(d, l) {
+  const i = l.info || {};
+  if (d.game === 'pokemon') return i.cat === 'Pokemon' ? 'Pokémon' : i.cat === 'Trainer' ? 'Trainers' : i.cat === 'Energy' || /energy$/i.test(l.name) ? 'Energy' : 'Other';
+  const t = i.t || '';
+  if (/\bLand\b/.test(t) && !/^(Instant|Sorcery)/.test(t)) return 'Lands';
+  const k = MTG_GROUPS.find(g => t.includes(g));
+  return k ? PLURAL[k] : (isBasic(l.name) ? 'Lands' : 'Other');
+}
+const ORDER = ['Pokémon', 'Trainers', 'Energy', 'Creatures', 'Planeswalkers', 'Instants', 'Sorceries', 'Artifacts', 'Enchantments', 'Battles', 'Lands', 'Other'];
+
 function draw() {
   const d = deck();
   const cv = coverage(d);
   const missing = cv.lines.filter(l => l.missing > 0 && !isBasic(l.name));
   const shown = cv.lines.filter(l => filter === 'all' || (filter === 'missing' ? l.missing > 0 && !isBasic(l.name) : l.have > 0))
     .sort((a, b) => (b.missing > 0) - (a.missing > 0) || (b.unit ?? 0) - (a.unit ?? 0));
-  const cmd = cv.lines.filter(l => l.board === 'commander');
+  const cmd = shown.filter(l => l.board === 'commander');
   const rest = shown.filter(l => l.board !== 'commander');
+  const groups = new Map();
+  for (const l of rest) { const g = groupOf(d, l); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(l); }
+  const status = l => isBasic(l.name) ? '<span class="status have">Basic</span>'
+    : l.missing === 0 ? '<span class="status have">Owned</span>'
+    : l.have > 0 ? `<span class="status part">Own ${l.have} of ${l.qty}</span>` : '<span class="status miss">Missing</span>';
   const line = l => `<div class="deck-line">
         ${l.info?.image ? `<img src="${esc(l.info.image)}" alt="" loading="lazy" style="width:34px;height:47px;object-fit:cover;border-radius:2px">` : '<span style="width:34px;height:47px;background:var(--panel-2);border-radius:2px;display:block"></span>'}
-        <span class="n">${l.info?.key ? `<a href="#/card/${encodeURIComponent(l.info.key)}">${esc(l.name)}</a>` : esc(l.name)}
-          <span class="own ${l.missing === 0 ? 'have' : l.have > 0 ? 'part' : 'miss'}">${isBasic(l.name) ? 'Basic' : l.missing === 0 ? `Owned` : l.have > 0 ? `Own ${l.have}/${l.qty}` : 'Missing'}${l.qty > 1 ? ` · ×${l.qty}` : ''}</span></span>
+        <span class="n">${l.qty > 1 ? `<span class="mono muted">${l.qty}×</span> ` : ''}${l.info?.key ? `<a href="#/card/${encodeURIComponent(l.info.key)}">${esc(l.name)}</a>` : esc(l.name)}
+          ${status(l)}</span>
         <span class="p">${l.unit != null ? money(l.unit) : '—'}</span>
-        <button class="x" data-rm="${esc(l.name)}" aria-label="Remove ${esc(l.name)}">✕</button>
+        ${editing ? `<button class="x" data-rm="${esc(l.name)}" aria-label="Remove ${esc(l.name)} from deck">✕</button>` : ''}
       </div>`;
-  const missCount = cv.lines.filter(l => l.missing > 0 && !isBasic(l.name)).reduce((n, l) => n + l.missing, 0);
+  const missCount = missing.reduce((n, l) => n + l.missing, 0);
+  const group = (title, list) => `<div class="deck-group"><h4><span>${title} · ${list.reduce((n, l) => n + l.qty, 0)}</span><span class="mono">${money(list.reduce((t, l) => t + (l.unit ?? 0) * l.qty, 0), { cents: false })}</span></h4>${list.map(line).join('')}</div>`;
   root.innerHTML = `
     <div class="deck-hero" style="${d.image ? `background-image:url('${esc(d.image.replace(/'/g, '%27'))}')` : ''}">
-      <a class="icon-btn back" href="#/decks" aria-label="Back to decks"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
+      <a class="icon-btn back" href="#/decks" data-back aria-label="Back to decks"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
+      <button class="icon-btn back" id="k-menu" style="left:auto;right:12px" aria-label="More deck actions"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></button>
       <div class="in">
-        <div class="eyebrow">${d.game === 'pokemon' ? 'Pokémon deck' : 'Commander'} · ${cv.total} cards</div>
+        <div class="eyebrow">${d.game === 'pokemon' ? 'Pokémon deck' : 'Commander deck'} · ${cv.total} cards</div>
         <h1 style="margin-top:4px">${esc(d.name)}</h1>
-        ${d.source?.url ? `<a class="small" target="_blank" rel="noopener" href="${esc(d.source.url)}">Source ↗</a>` : ''}
       </div>
     </div>
 
-    <div class="row" style="margin-top:14px"><span class="eyebrow">You own</span><span class="spacer"></span><b class="mono">${cv.have} / ${cv.total}</b></div>
-    <div class="progress" style="margin-top:8px"><i style="width:${(cv.pct * 100).toFixed(1)}%"></i></div>
-    <div class="stats">
-      <div class="stat"><b>${d.priced ? money(cv.missingCost) : '…'}</b><span>to finish${cv.unpriced ? ` · +${cv.unpriced} unpriced` : ''}</span></div>
-      <div class="stat"><b>${d.priced ? money(cv.fullCost, { cents: false }) : '…'}</b><span>deck value</span></div>
-      <div class="stat"><b>${missCount}</b><span>missing</span></div>
-    </div>
-    ${pricing ? '<div class="small muted" style="margin-top:8px">Pricing…</div>' : ''}
+    <p class="deck-summary" style="margin-top:14px">${cv.have === cv.total ? `<b>You own every card</b> in this deck.` : `You own <b>${cv.have} of ${cv.total}</b> cards.${d.priced ? ` <b class="mono">${money(cv.missingCost)}</b> to finish${cv.unpriced ? ` (+${cv.unpriced} unpriced)` : ''}.` : ''}`}</p>
+    <div class="progress" style="margin-top:8px" role="progressbar" aria-valuenow="${Math.round(cv.pct * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="Cards owned"><i style="width:${(cv.pct * 100).toFixed(1)}%"></i></div>
+    <p class="small muted" style="margin:6px 0 0">${d.priced ? `Whole deck is worth about ${money(cv.fullCost, { cents: false })}.` : pricing ? 'Getting prices…' : ''}</p>
     ${d.priced && !pricing ? powerCard(analysis(d)) : ''}
 
-    <div class="tabs" id="k-filter">${[['all', 'All'], ['missing', `Missing ${missCount}`], ['owned', `Owned ${cv.have}`]].map(([f, l]) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${cmd.length && filter !== 'missing' || cmd.some(l => l.missing) ? `<div class="section-head"><span>Commander</span></div>${cmd.map(line).join('')}` : ''}
-    <div class="section-head"><span>${filter === 'missing' ? 'Missing cards' : filter === 'owned' ? 'Owned cards' : 'Cards'} · ${rest.reduce((n, l) => n + l.qty, 0)}</span><span>${money(rest.reduce((t, l) => t + (l.unit ?? 0) * l.qty, 0), { cents: false })}</span></div>
-    ${rest.map(line).join('') || '<p class="muted small" style="padding:10px 0">Nothing here.</p>'}
-
-    <div class="row wrap" style="margin-top:16px">
+    <div class="row wrap" style="margin-top:14px">
       <button class="btn sm" id="k-add">+ Add card</button>
-      ${missing.length ? '<button class="btn sm" id="k-want">Want missing</button>' : ''}
-      <button class="btn sm" id="k-copy" ${missing.length ? '' : 'disabled'}>Copy missing</button>
-      <button class="btn sm" id="k-export">Copy full list</button>
-      ${d.game === 'mtg' ? '<a class="btn sm" target="_blank" rel="noopener" href="https://www.cardkingdom.com/builder">Card Kingdom ↗</a>' : ''}
-      <button class="btn sm" id="k-price">${pricing ? 'Pricing…' : 'Re-price'}</button>
-      <button class="btn sm" id="k-rename">Rename</button>
-      <button class="btn sm danger" id="k-del">Delete</button>
+      ${missing.length ? '<button class="btn sm" id="k-want">♡ Want missing</button>' : ''}
+      ${editing ? '<button class="btn sm primary" id="k-done">Done editing</button>' : ''}
     </div>
-    ${missing.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(missing, d.game))}">Buy ${missCount} missing${d.priced ? ' · ' + money(cv.missingCost) : ''} ↗</a></div>` : ''}`;
+
+    <div class="tabs" id="k-filter" style="margin-top:12px">${[['all', 'All'], ['missing', `Missing ${missCount}`], ['owned', `Owned ${cv.have}`]].map(([f, l]) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${cmd.length ? group('Commander', cmd) : ''}
+    ${[...groups.entries()].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0])).map(([g, list]) => group(g, list)).join('') || '<p class="muted small" style="padding:10px 0">Nothing here.</p>'}
+    ${missing.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(missing, d.game))}">Buy ${missCount} missing${d.priced ? ' · ' + money(cv.missingCost) : ''} on TCGplayer ↗</a></div>` : ''}`;
 
   root.querySelector('#k-power')?.addEventListener('click', () => openPower(d, analysis(d)));
-  root.querySelector('#k-want')?.addEventListener('click', async () => {
+  root.querySelector('#k-want')?.addEventListener('click', () => {
     const list = missing.filter(l => l.info?.key);
-    if (!list.length) return toast('Price the deck first');
-    if (!await confirmBox(`Add ${list.length} missing cards to your wishlist?`, 'Add')) return;
-    batch(() => list.forEach(l => addWant({ key: l.info.key, game: d.game, name: l.info.name || l.name, image: l.info.image }, { source: `deck:${d.name}` })));
-    toast('Added to wishlist');
+    if (!list.length) return toast('Still getting prices. Try again in a moment.');
+    const ids = [];
+    batch(() => list.forEach(l => ids.push(addWant({ key: l.info.key, game: d.game, name: l.info.name || l.name, image: l.info.image }, { source: `deck:${d.name}` }).id)));
+    toast(`Added ${list.length} cards to your wishlist`, { action: { label: 'Undo', run: () => batch(() => ids.forEach(deleteRecord)) } });
   });
+  root.querySelector('#k-done')?.addEventListener('click', () => { editing = false; draw(); });
+  root.querySelector('#k-menu').onclick = () => deckMenu(d, missing);
   root.querySelector('#k-filter').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; draw(); } };
-  root.querySelector('#k-price').onclick = runPricing;
-  root.querySelector('#k-copy').onclick = () => copy(toText(missing), 'Missing list copied');
-  root.querySelector('#k-export').onclick = () => copy(toText(deck().cards.map(c => ({ ...c, missing: undefined }))), 'Decklist copied');
-  root.querySelector('#k-rename').onclick = () => { const n = prompt('Deck name', d.name); if (n) save({ ...deck(), name: n.trim() }); };
-  root.querySelector('#k-del').onclick = () => {
-    deleteRecord(id);
-    location.hash = '#/decks';
-    toast(`Deleted ${d.name}`, { action: { label: 'Undo', run: () => { restoreRecord(id); location.hash = '#/deck/' + encodeURIComponent(id); } } });
-  };
   root.querySelector('#k-add').onclick = () => openSearch({
-    game: d.game, title: 'Add card to deck', onPick: c => {
+    game: d.game, title: 'Add a card to this deck', onPick: c => {
       const cur = deck();
       const cards = [...cur.cards];
       const ex = cards.find(x => x.name.toLowerCase() === c.name.toLowerCase() && x.board !== 'side');
@@ -143,13 +146,57 @@ function draw() {
       const p = Math.min(...c.variants.map(v => v.market).filter(v => v != null));
       priced[c.name.toLowerCase().split(' // ')[0]] = { name: c.name, price: isFinite(p) ? p : null, image: c.image, key: c.key };
       save({ ...cur, cards, priced });
-      toast(`Added ${c.name}`);
+      toast(`Added ${c.name} to the deck`);
     },
   });
   root.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
     const cur = deck();
+    const removed = cur.cards.filter(c => c.name === b.dataset.rm);
     save({ ...cur, cards: cur.cards.filter(c => c.name !== b.dataset.rm) });
+    toast(`Removed ${b.dataset.rm}`, { action: { label: 'Undo', run: () => { const now = deck(); save({ ...now, cards: [...now.cards, ...removed] }); } } });
   });
+}
+
+// Everything that isn't an everyday action lives here.
+function deckMenu(d, missing) {
+  const ic = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+  const m = modal(`<h3>${esc(d.name)} <button class="btn sm" data-close>Close</button></h3>
+    <div class="menu-list">
+      <button data-a="rename">${ic('<path d="M4 20h4L19 9l-4-4L4 16z"/>')}Rename deck</button>
+      <button data-a="edit">${ic('<path d="M4 7h16M4 12h16M4 17h10"/>')}Remove cards from the list</button>
+      ${missing.length ? `<button data-a="copy-missing">${ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>')}Copy missing cards</button>` : ''}
+      <button data-a="copy-all">${ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>')}Copy full decklist</button>
+      <button data-a="price">${ic('<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>')}Refresh prices</button>
+      ${d.source?.url ? `<a href="${esc(d.source.url)}" target="_blank" rel="noopener">${ic('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>')}Open original list</a>` : ''}
+      ${d.game === 'mtg' ? `<a href="https://www.cardkingdom.com/builder" target="_blank" rel="noopener">${ic('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>')}Price on Card Kingdom</a>` : ''}
+      <button data-a="delete" class="danger">${ic('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>')}Delete deck</button>
+    </div>`);
+  m.el.querySelector('.menu-list').addEventListener('click', e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    m.close();
+    const a = b.dataset.a;
+    if (a === 'rename') renameDeck(d);
+    if (a === 'edit') { editing = true; draw(); toast('Tap ✕ next to a card to remove it'); }
+    if (a === 'copy-missing') copy(toText(missing), 'Missing cards copied');
+    if (a === 'copy-all') copy(toText(deck().cards.map(c => ({ ...c, missing: undefined }))), 'Decklist copied');
+    if (a === 'price') runPricing();
+    if (a === 'delete') {
+      deleteRecord(id);
+      location.hash = '#/decks';
+      toast(`Deleted ${d.name}`, { action: { label: 'Undo', run: () => { restoreRecord(id); location.hash = '#/deck/' + encodeURIComponent(id); } } });
+    }
+  });
+}
+
+function renameDeck(d) {
+  const m = modal(`<h3>Rename deck <button class="btn sm" data-close>Cancel</button></h3>
+    <label class="field"><span>Name</span><input class="input" id="rn-name" value="${esc(d.name)}" maxlength="80"></label>
+    <button class="btn primary block" id="rn-save">Save</button>`);
+  const input = m.el.querySelector('#rn-name');
+  const go = () => { const n = input.value.trim(); if (n) { save({ ...deck(), name: n }); m.close(); } };
+  m.el.querySelector('#rn-save').onclick = go;
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  setTimeout(() => { input.focus(); input.select(); }, 60);
 }
 
 async function copy(text, msg) {

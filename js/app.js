@@ -40,6 +40,9 @@ async function route() {
   lastHash = location.hash;
   current?.mod?.leave?.();
   detachPull();
+  // Sheets belong to the screen that opened them.
+  $('#modal-root').replaceChildren();
+  document.body.classList.remove('sheet-open');
   const tab = { card: 'collection', deck: 'decks', wishlist: 'collection', sets: 'collection', set: 'collection' }[name] || name;
   $$('.tabbar a').forEach(a => {
     const on = a.dataset.tab === tab;

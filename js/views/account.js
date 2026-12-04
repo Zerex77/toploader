@@ -50,12 +50,13 @@ function wireBackup(el) {
 function draw(m) {
   const el = m.el.querySelector('#acct');
   if (!supaEnabled()) {
-    el.innerHTML = `<h3>Account <button class="btn sm" data-x>Close</button></h3>
+    el.innerHTML = `<h3>Settings <button class="btn sm" data-x>Close</button></h3>
       <div class="notice">Local mode: your collection is saved on this device only. To sign in and sync across phone, tablet and computer, add your Supabase keys to <code>js/config.js</code> (README → Accounts & sync).</div>
       ${backupHtml()}`;
   } else if (!sync.user) {
-    el.innerHTML = `<h3>Sign in <button class="btn sm" data-x>Close</button></h3>
-      <p class="small muted">Sync across your devices.</p>
+    el.innerHTML = `<h3>Settings <button class="btn sm" data-x>Close</button></h3>
+      <h3 style="margin-top:4px;font-size:16px">Account</h3>
+      <p class="small muted">Sign in to keep your collection in sync on your phone, tablet and computer.</p>
       <label class="field"><span>Email</span><input class="input" id="a-email" type="email" autocomplete="email"></label>
       <label class="field"><span>Password</span><input class="input" id="a-pass" type="password" autocomplete="current-password"></label>
       <div class="row"><button class="btn primary block" id="a-in">Sign in</button><button class="btn block" id="a-up">Create account</button></div>
@@ -82,7 +83,7 @@ function draw(m) {
       try { await sendReset(email()); toast('Password reset email sent'); } catch (err) { toast(err.message); }
     };
   } else {
-    el.innerHTML = `<h3>Account <button class="btn sm" data-x>Close</button></h3>
+    el.innerHTML = `<h3>Settings <button class="btn sm" data-x>Close</button></h3>
       <p>Signed in as <b>${esc(sync.user.email)}</b></p>
       <p class="small muted">${sync.error ? 'Sync error: ' + esc(sync.error) : 'Synced'}</p>
       <div class="row"><button class="btn" id="a-sync">Sync now</button><span class="spacer"></span><button class="btn danger" id="a-out">Sign out</button></div>
