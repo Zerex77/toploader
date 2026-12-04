@@ -8,7 +8,8 @@ const VIS = 7;          // cards drawn at once (the rest are "deeper" in the box
 const STEP = 13;        // how much higher each card further back sits
 const SHRINK = 0.045;   // how much smaller each card further back looks
 
-export function deckBox(el, cards, { onOpen, label = 'Cards', start = 0 } = {}) {
+export function deckBox(el, list, { onOpen, label = 'Cards', start = 0 } = {}) {
+  let cards = list;
   const N = cards.length;
   if (!N) { el.innerHTML = ''; return { destroy() {} }; }
   const S = Math.min(VIS, N);
@@ -34,11 +35,16 @@ export function deckBox(el, cards, { onOpen, label = 'Cards', start = 0 } = {}) 
   const stage = el.querySelector('.dbox-stage');
   const host = el.querySelector('.dbox-slots');
 
+  // A card without a picture yet shows its name on a plain card back until the picture arrives.
   const fill = (slot, i) => {
     const c = cards[i];
+    const sig = `${c.image}|${c.owned}|${c.name}`;
+    if (slot.dataset.i == i && slot.dataset.sig === sig) return;
     slot.dataset.i = i;
+    slot.dataset.sig = sig;
     slot.classList.toggle('missing', c.owned === false);
-    slot.innerHTML = `<img src="${esc(c.image || '')}" alt="" draggable="false">${c.owned === false ? '<span class="stamp">MISSING</span>' : ''}`;
+    slot.innerHTML = (c.image ? `<img src="${esc(c.image)}" alt="" draggable="false">` : `<span class="ph"><b>${esc(c.name)}</b><i></i></span>`)
+      + (c.owned === false ? '<span class="stamp">MISSING</span>' : '');
     slot.setAttribute('aria-label', `${c.name}. Open card`);
   };
   // order[k] = the slot showing the card k places behind the front one.
@@ -160,5 +166,15 @@ export function deckBox(el, cards, { onOpen, label = 'Cards', start = 0 } = {}) 
   info();
   // Settle the cards into the box when it opens.
   if (!reduced()) order.forEach((s, k) => s.animate([{ transform: `translate3d(0, ${H() * 0.9}px, 0)`, opacity: 0 }, { opacity: 1, offset: 0.3 }, {}], { duration: 520, delay: (S - k) * 45, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
-  return { destroy() { el.innerHTML = ''; }, get index() { return cur; } };
+  return {
+    destroy() { el.innerHTML = ''; },
+    get index() { return cur; },
+    // New details for the same cards (pictures loaded, owned status known): refresh in place.
+    update(next) {
+      if (!el.isConnected || next.length !== N) return;
+      cards = next;
+      order.forEach((s, k) => { if (!busy || k) fill(s, (cur + k) % N); });
+      info();
+    },
+  };
 }

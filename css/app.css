@@ -861,3 +861,6 @@ h2 small, .label, .eyebrow, .nx .k, .news-item .src, .lcd-k, .h-value .label, .d
 @keyframes barup { from { transform: scaleY(0); } }
 #h-box .dbox { --cw: min(170px, 44vw); }
 #h-box .dbox-stage { margin-top: 0; }
+.dbox-card .ph { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 12% 10%; background: linear-gradient(160deg, #3A3835, #232220); color: #EEEBE5; text-align: left; }
+.dbox-card .ph b { font-family: var(--f-head); font-size: 15px; font-weight: 700; line-height: 1.2; }
+.dbox-card .ph i { display: block; height: 45%; border-radius: 6px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .06) 0 8px, transparent 8px 16px); animation: led 1.4s ease-in-out infinite; }

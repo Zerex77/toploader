@@ -81,6 +81,7 @@ const ORDER = ['Pokémon', 'Trainers', 'Energy', 'Creatures', 'Planeswalkers', '
 function draw() {
   const d = deck();
   const cv = coverage(d);
+  box?.update(boxCards(d, cv));
   const missing = cv.lines.filter(l => l.missing > 0 && !isBasic(l.name));
   const shown = cv.lines.filter(l => filter === 'all' || (filter === 'missing' ? l.missing > 0 && !isBasic(l.name) : l.have > 0))
     .sort((a, b) => (b.missing > 0) - (a.missing > 0) || (b.unit ?? 0) - (a.unit ?? 0));
@@ -258,15 +259,22 @@ function openPower(d, a) {
 }
 
 // Flip through the deck like a real deck box. Commander first, then the rest by type.
-function openBox(d, cv) {
+// While the deck is still loading, cards show their names and fill in as pictures arrive.
+let box = null;
+function boxCards(d, cv) {
+  const ready = !!d.priced && !pricing;
   const lines = [...cv.lines].sort((a, b) => (b.board === 'commander') - (a.board === 'commander') || ORDER.indexOf(groupOf(d, a)) - ORDER.indexOf(groupOf(d, b)));
-  const cards = lines.filter(l => !isBasic(l.name)).map(l => ({
-    key: l.info?.key, name: l.qty > 1 ? `${l.qty}× ${l.name}` : l.name, owned: l.missing === 0,
+  return lines.filter(l => !isBasic(l.name)).map(l => ({
+    key: l.info?.key, name: l.qty > 1 ? `${l.qty}× ${l.name}` : l.name,
+    owned: ready ? l.missing === 0 : undefined,
     image: l.info?.imageLarge || l.info?.image?.replace('/low.webp', '/high.webp') || '',
-    sub: `${l.missing === 0 ? 'Owned' : l.have ? `Own ${l.have} of ${l.qty}` : 'Missing'}${l.unit != null ? ` · <b class="mono">${money(l.unit)}</b>` : ''}`,
+    sub: !ready ? 'Loading card details…' : `${l.missing === 0 ? 'Owned' : l.have ? `Own ${l.have} of ${l.qty}` : 'Missing'}${l.unit != null ? ` · <b class="mono">${money(l.unit)}</b>` : ''}`,
   }));
+}
+function openBox(d, cv) {
+  const cards = boxCards(d, cv);
   if (!cards.length) return toast('No cards to flip through yet.');
-  const m = modal(`<h3>${esc(d.name)} <button class="btn sm" data-close>Done</button></h3><div id="bx"></div>`);
+  const m = modal(`<h3>${esc(d.name)} <button class="btn sm" data-close>Done</button></h3><div id="bx"></div>`, { onClose: () => { box = null; } });
   (m.el.closest?.('.modal') || m.el).classList.add('box-sheet');
-  deckBox(m.el.querySelector('#bx'), cards, { label: d.name, onOpen: c => { if (c.key) { m.close(); location.hash = '#/card/' + encodeURIComponent(c.key); } } });
+  box = deckBox(m.el.querySelector('#bx'), cards, { label: d.name, onOpen: c => { if (c.key) { m.close(); location.hash = '#/card/' + encodeURIComponent(c.key); } } });
 }
