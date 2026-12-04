@@ -165,3 +165,17 @@ Desktop (≥1000px) uses a left navigation rail. Motion respects "reduce motion"
 - **Scanner**: *One card* / *Pile* modes with a line of explanation, *Same set?* lock, *Review & add*,
   first-time guide (also behind **?**).
 - Sheets now close when you change screens.
+
+## v2.3: scanner rebuilt
+
+- **Card finding** (`js/detect.js`): the whole camera view is searched for a card-shaped rectangle whose
+  edge looks like a card border (solid color band that differs from what's outside it), trying small
+  rotations; the card is then straightened to 630×880 before reading. Works through toploaders/sleeves and
+  doesn't need precise lining up. Uploaded photos use the same finder.
+- **Reading**: the Pokémon name line is located (first name-sized line of dark text in the top quarter)
+  and read as one line; the number tolerates a missing/misread "/" by matching the name's printings.
+- **Screen**: full-screen camera (tab bar hidden), card-shaped frame sized in JS with real corners, a live
+  outline on the found card, status above the frame, round capture button in the dock.
+- **Auto-capture**: captures when the card is found in the same place twice; keeps retrying while you hold
+  still; after 3 failed tries shows exactly what it captured. Pile mode waits for the card to really leave.
+- Tested with a simulated camera feed made from a real phone screenshot (card in a toploader).

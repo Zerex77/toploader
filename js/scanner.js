@@ -2,6 +2,12 @@
 // then look the card up. Runs fully in the browser with Tesseract.js.
 import { searchPokemon, identifyPokemon, loadPokemonNames, nameScore } from './api/pokemon.js';
 import { rankByImage } from './match.js';
+import { findCard, extractCard } from './detect.js';
+
+// A card was found if the best rectangle scores at least this (empty frames score well below).
+export const MIN_CARD_SCORE = 1.45;
+export { findCard, extractCard };
+
 import { searchMtg, mtgBySetNumber } from './api/mtg.js';
 
 // Two readers so the name and the number are read at the same time.
@@ -58,9 +64,40 @@ export function cropCard(video, container, frame) {
   return out;
 }
 
-// Fit an uploaded photo into the same 630×880 card canvas (assumes the card fills most of the photo).
+// Everything the camera shows on screen (video pixels), plus where the frame sits in it.
+// The card is searched for in the whole view, so it's found wherever it's held.
+export function viewRegion(video, container, frame) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const cw = container.clientWidth, ch = container.clientHeight;
+  const scale = Math.max(cw / vw, ch / vh);
+  const ox = (cw - vw * scale) / 2, oy = (ch - vh * scale) / 2;
+  const x0 = Math.max(0, -ox / scale), y0 = Math.max(0, -oy / scale);
+  const region = { x: x0, y: y0, w: Math.min(vw, (cw - ox) / scale) - x0, h: Math.min(vh, (ch - oy) / scale) - y0, scale, ox, oy };
+  const cr = container.getBoundingClientRect(), fr = frame.getBoundingClientRect();
+  const prefer = { x: (fr.left - cr.left - ox) / scale, y: (fr.top - cr.top - oy) / scale, w: fr.width / scale, h: fr.height / scale };
+  return { region, prefer };
+}
+
+// The part of the video under the on-screen frame, grown by `pad` on every side (in video pixels).
+// The card finder searches this area, so the card doesn't have to sit exactly in the corners.
+export function videoRegion(video, container, frame, pad = 0.14) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const cw = container.clientWidth, ch = container.clientHeight;
+  const scale = Math.max(cw / vw, ch / vh);
+  const ox = (cw - vw * scale) / 2, oy = (ch - vh * scale) / 2;
+  const cr = container.getBoundingClientRect(), fr = frame.getBoundingClientRect();
+  let x = (fr.left - cr.left - ox) / scale, y = (fr.top - cr.top - oy) / scale;
+  let w = fr.width / scale, h = fr.height / scale;
+  x -= w * pad; y -= h * pad; w *= 1 + 2 * pad; h *= 1 + 2 * pad;
+  const x0 = Math.max(0, x), y0 = Math.max(0, y);
+  return { x: x0, y: y0, w: Math.min(vw, x + w) - x0, h: Math.min(vh, y + h) - y0, scale, ox, oy };
+}
+
+// Find the card in a photo (any framing); fall back to a centered crop.
 export async function cropFromFile(file) {
   const img = await createImageBitmap(file);
+  const det = findCard(img, { x: 0, y: 0, w: img.width, h: img.height }, { width: 240 });
+  if (det && det.score >= MIN_CARD_SCORE) return extractCard(img, det);
   const out = document.createElement('canvas');
   out.width = 630; out.height = 880;
   const target = 63 / 88, ratio = img.width / img.height;
@@ -132,14 +169,35 @@ export function parseMtg(top, bottom) {
 export async function recognize(card, game) {
   if (game === 'pokemon') {
     loadPokemonNames();
-    // Name and number are read in parallel.
-    const [top, num] = await Promise.all([ocr(band(card, 0.03, 0.02, 0.94, 0.16, 2), { psm: 11 }), readPokeNumber(card)]);
+    // The name sits top-left: read it as one line from two slightly different strips (one of them
+    // lands on it even if the card was found a little loose or tight). The number is read in parallel.
+    const line = findTextLine(card, 0.04, 0.0, 0.66, 0.26);
+    const [a, b, num] = await Promise.all([
+      ocr(line ? band(card, 0.04, line.y, 0.62, line.h, 3) : band(card, 0.04, 0.05, 0.62, 0.10, 3), { psm: 7 }),
+      ocr(line ? band(card, 0.04, 0.05, 0.62, 0.10, 3) : band(card, 0.04, 0.015, 0.62, 0.10, 3), { psm: 7 }),
+      readPokeNumber(card),
+    ]);
+    const top = a + '\n' + b;
     const bottom = num.raw, m = num.m;
-    const lines = nameLines(top);
+    const lines = [...new Set([...nameLines(a), ...nameLines(b)])];
     const read = { name: lines[0] || '', number: m ? m[1] : null, setTotal: m ? Number(m[2]) : null };
     const res = await identifyPokemon({ lines, number: read.number, setTotal: read.setTotal, scanCanvas: card, rankByImage }).catch(e => { console.warn(e); return { candidates: [], confident: false }; });
     if (res.matchedName) read.name = res.matchedName;
-    return { read, raw: { top, bottom }, candidates: res.candidates.slice(0, 24), confident: res.confident, debug: res.scores };
+    let { candidates, confident } = res;
+    // Number read without its slash ("4675" for 46/75): match it against the candidates' number+total.
+    if (!read.number && candidates.length > 1) {
+      // The "/" is often read as 1 or dropped, and one digit can be off: allow one edit, but only
+      // accept it when exactly one of this card's printings fits.
+      const digits = (bottom.match(/\d{3,8}/g) || []);
+      const fits = c => {
+        if (!c.setTotal) return false;
+        const pats = [unpad(c.number) + String(c.setTotal), unpad(c.number) + '1' + String(c.setTotal)];
+        return digits.some(d => pats.some(p => d.includes(p) || (Math.abs(d.length - p.length) <= 1 && editDistance(d, p) <= 1)));
+      };
+      const hit = candidates.filter(fits);
+      if (hit.length === 1) { candidates = [hit[0], ...candidates.filter(c => c !== hit[0])]; confident = true; read.number = hit[0].number; read.setTotal = hit[0].setTotal; }
+    }
+    return { read, raw: { top, bottom }, candidates: candidates.slice(0, 24), confident, debug: res.scores };
   }
   const topBand = band(card, 0.04, 0.025, 0.8, 0.1, 2.5);
   const botBand = band(card, 0.02, 0.88, 0.6, 0.1, 3);
@@ -173,11 +231,45 @@ export async function recognize(card, game) {
   return { read, raw: { top, bottom }, candidates: candidates.slice(0, 24), confident };
 }
 
+// Find the first line of dark text, name-sized, inside an area of the card (fractions of width/height).
+// Returns {y, h} as fractions with some padding, or null. This keeps the name read accurate even
+// when the card was found a little loose or tight.
+export function findTextLine(card, x, y, w, h) {
+  const c = document.createElement('canvas');
+  const W = Math.round(card.width * w), H = Math.round(card.height * h);
+  c.width = W; c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(card, card.width * x, card.height * y, W, H, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H).data;
+  const gray = new Uint8Array(W * H);
+  for (let i = 0; i < gray.length; i++) gray[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) | 0;
+  const sorted = Array.from(gray).sort((p, q) => p - q);
+  const bgLevel = sorted[Math.floor(sorted.length * 0.6)];
+  const dark = Math.min(bgLevel - 55, 130);
+  const rows = new Float32Array(H);
+  for (let yy = 0; yy < H; yy++) { let n = 0; for (let xx = 0; xx < W; xx++) if (gray[yy * W + xx] < dark) n++; rows[yy] = n / W; }
+  const minH = card.height * 0.022, maxH = card.height * 0.075;
+  let start = -1, gap = 0;
+  for (let yy = 0; yy <= H; yy++) {
+    const on = yy < H && rows[yy] > 0.04;
+    if (on) { if (start < 0) start = yy; gap = 0; continue; }
+    if (start >= 0 && ++gap > 2) {
+      const end = yy - gap, hh = end - start + 1;
+      if (hh >= minH && hh <= maxH) {
+        const pad = hh * 0.45;
+        return { y: y + Math.max(0, start - pad) / card.height, h: (hh + 2 * pad) / card.height };
+      }
+      start = -1; gap = 0;
+    }
+  }
+  return null;
+}
+
 // Number: sparse read of each bottom corner (old cards print it bottom-right, new ones bottom-left).
 async function readPokeNumber(card) {
   let raw = '', m = null;
   for (const [x, w] of [[0.5, 0.49], [0.01, 0.5]]) {
-    const t = await ocr(band(card, x, 0.82, w, 0.17, 3), { digits: true });
+    const t = await ocr(band(card, x, 0.915, w, 0.08, 4), { digits: true });
     raw += t + '\n';
     m = t.match(/(\d{1,3})\s*\/\s*(\d{2,3})/);
     if (m) break;
@@ -186,6 +278,19 @@ async function readPokeNumber(card) {
 }
 
 const unpad = n => String(n ?? '').trim().replace(/^0+(?=\d)/, '').toLowerCase();
+
+function editDistance(a, b) {
+  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0]; dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const t = dp[j];
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = t;
+    }
+  }
+  return dp[b.length];
+}
 
 // Set lock: the pile is from one set, so the card number alone finds the card (one quick read,
 // no lookups). Falls back to the name, matched only against that set's cards.

@@ -5,7 +5,7 @@
 // Set lock (bulk): when the pile is from one set, only the card number is read and matched
 // against that set's list on the phone — the fastest and most reliable way to scan bulk.
 import { esc, money, toast, modal, confirmBox, debounce, searchIcon } from '../ui.js';
-import { cropFromFile, recognize, recognizeInSet, getOcr, frameSample, frameDiff, cropCard } from '../scanner.js';
+import { cropFromFile, recognize, recognizeInSet, getOcr, frameSample, frameDiff, cropCard, viewRegion, findCard, extractCard, MIN_CARD_SCORE } from '../scanner.js';
 import { openSearch, resultRow, binders } from './add.js';
 import { addItem, state, save, batch, defaultFinish, priceFor, cacheCard } from '../store.js';
 import { setScanResult } from '../scanstate.js';
@@ -15,6 +15,7 @@ import { loadPokemonNames } from '../api/pokemon.js';
 
 let root, stream = null, game, busy = false;
 let timer = null, prevGray = null, stable = 0, lastShot = null, lastShotAt = 0, needChange = false, missStreak = 0;
+let absentTicks = 0, lastDet = null, steadyFrames = 0, noCardSteady = 0, lastCapture = null, lastRead = '', ro = null;
 let lockEntry = null, flashUntil = 0;
 
 const autoOn = () => state.settings.autoScan !== false;
@@ -29,13 +30,11 @@ export async function render(el) {
     <div class="scan-wrap">
       <div class="scanner" id="sc-box">
         <video id="sc-video" playsinline muted autoplay></video>
-        <div class="frame" id="sc-frame">
-          <svg class="corners" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            <defs><linearGradient id="holo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3FF0D6"/><stop offset=".55" stop-color="#8B7CFF"/><stop offset="1" stop-color="#FF5FCB"/></linearGradient></defs>
-            <path d="M0 14V0h14M86 0h14v14M100 86v14H86M14 100H0V86" fill="none" stroke-width="3" vector-effect="non-scaling-stroke"/>
-          </svg>
+        <div class="frame" id="sc-frame" aria-hidden="true">
+          <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
           <div class="beam" id="sc-beam"></div>
         </div>
+        <div class="found" id="sc-found" aria-hidden="true"></div>
       </div>
       <div class="scan-top">
         <a class="icon-btn" href="#/home" aria-label="Close scanner"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
@@ -46,10 +45,10 @@ export async function render(el) {
         </div>
       </div>
       <div class="scan-status glass" id="sc-hint" role="status">Starting camera…</div>
-      <button class="shutter" id="sc-shoot" aria-label="Scan card now" disabled></button>
-      <div class="scan-dock">
+      <div class="scan-dock" id="sc-dock">
         <div id="sc-out"></div>
         <div id="sc-tray"></div>
+        <div class="shutter-row"><button class="shutter" id="sc-shoot" aria-label="Scan card now" disabled></button></div>
         <div class="scan-opts glass">
           <div class="seg" id="sc-mode" role="radiogroup" aria-label="Scan mode"><button data-m="single" role="radio">One card</button><button data-m="bulk" role="radio">Pile</button></div>
           <button id="sc-lock" type="button" title="Scanning cards from one set? Lock it for faster, more accurate reads"></button>
@@ -88,12 +87,50 @@ export async function render(el) {
   getOcr('text').catch(() => {}); getOcr('digits').catch(() => {});
   if (game === 'pokemon') loadPokemonNames();
   drawOpts(); drawTray();
+  // Size the frame to the real space between the top controls and the dock (and keep it there).
+  ro = new ResizeObserver(layoutFrame);
+  ro.observe(root.querySelector('#sc-dock'));
+  ro.observe(root.querySelector('.scan-wrap'));
+  layoutFrame();
   if (session().lock) setLock(session().lock, { quiet: true });
   if (!state.settings.scanCoached) coach();
   startCamera();
 }
 
-export function leave() { stopCamera(); document.body.classList.remove('scanning'); }
+export function leave() { stopCamera(); ro?.disconnect(); document.body.classList.remove('scanning'); }
+
+// The guide frame is an exact card shape (63×88) placed in the free space, so what you line up
+// is what the scanner looks at.
+function layoutFrame() {
+  const wrap = root?.querySelector('.scan-wrap');
+  if (!wrap) return;
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  const topEl = root.querySelector('.scan-top'), hintEl = root.querySelector('#sc-hint'), dock = root.querySelector('#sc-dock');
+  const top = Math.max(topEl.offsetTop + topEl.offsetHeight, hintEl.offsetTop + hintEl.offsetHeight) + 14;
+  const bottom = dock.offsetTop - 14;
+  const availH = Math.max(160, bottom - top), availW = W - 48;
+  let h = Math.min(availH, availW * 88 / 63), w = h * 63 / 88;
+  const f = root.querySelector('#sc-frame');
+  f.style.width = `${Math.round(w)}px`; f.style.height = `${Math.round(h)}px`;
+  f.style.left = `${Math.round((W - w) / 2)}px`; f.style.top = `${Math.round(top + (availH - h) / 2)}px`;
+}
+
+// Outline the card where it was found on screen.
+function showFound(det) {
+  const el = root?.querySelector('#sc-found');
+  if (!el) return;
+  if (!det) { el.classList.remove('on'); return; }
+  const v = root.querySelector('#sc-video');
+  const reg = det.region, { scale, ox, oy } = reg;
+  const cx = det.rect.x + det.rect.w / 2 - reg.w / 2, cy = det.rect.y + det.rect.h / 2 - reg.h / 2;
+  const a = det.angle * Math.PI / 180;
+  const qx = reg.x + reg.w / 2 + cx * Math.cos(a) - cy * Math.sin(a);
+  const qy = reg.y + reg.h / 2 + cx * Math.sin(a) + cy * Math.cos(a);
+  const w = det.rect.w * scale, h = det.rect.h * scale;
+  el.style.cssText = `width:${w}px;height:${h}px;left:${qx * scale + ox - w / 2}px;top:${qy * scale + oy - h / 2}px;transform:rotate(${det.angle}deg)`;
+  el.classList.add('on');
+  void v;
+}
 
 function hint(text, lock = false) {
   const h = root?.querySelector('#sc-hint');
@@ -150,34 +187,67 @@ function frameColor(c) {
 
 function resume() { prevGray = null; stable = 0; needChange = false; missStreak = 0; analyze.paused = false; }
 
-// Auto-scan loop. After each card, wait for the card to be swapped (frame empties or moves a lot)
-// before reading again — so identical duplicates still count, but one card is never read twice.
+// Auto-scan loop (4× a second):
+//   1. Look for a card in the area around the frame (fast, small image).
+//   2. When it's found in the same place twice in a row, capture: find it again precisely,
+//      straighten it, and read it.
+//   3. If nothing card-shaped is found but the frame is steady and busy (e.g. a full-art card on
+//      a matching background), capture the frame itself after about a second.
+// After a successful read in Pile mode, wait for the card to be swapped before reading again,
+// so a card is never counted twice but identical duplicates still are.
 function tick() {
   if (!root?.isConnected) return stopCamera();
-  if (!autoOn() || busy || analyze.paused || document.hidden || document.querySelector('.modal-bg')) return;
+  if (!autoOn() || busy || analyze.paused || document.hidden || document.querySelector('.modal-bg, .coach')) return;
   const v = root.querySelector('#sc-video');
   if (!v?.videoWidth) return;
-  const s = frameSample(v, root.querySelector('#sc-box'), root.querySelector('#sc-frame'));
+  const box = root.querySelector('#sc-box'), frame = root.querySelector('#sc-frame');
+  const s = frameSample(v, box, frame);
   const moving = prevGray ? frameDiff(s.gray, prevGray) : 99;
   prevGray = s.gray;
-  if (s.contrast < 16) { stable = 0; needChange = false; frameColor(''); if (!busy) hint(); return; }
+  const { region, prefer } = viewRegion(v, box, frame);
+  const det = findCard(v, region, { width: 160, angles: [0, -3, 3], prefer });
+  const found = det && det.score >= MIN_CARD_SCORE ? det : null;
+  showFound(found);
   if (needChange) {
-    if (moving >= 12 || frameDiff(s.gray, lastShot) >= 22) needChange = false;
-    else if (missStreak === 1 && Date.now() - lastShotAt > 1200) needChange = false; // one quick retry after a miss
+    // Waiting for the next card: the old one has to leave (or move a lot) first.
+    // A blink of the detector isn't a swap: the card must be gone for 2 checks, or the view must change a lot.
+    absentTicks = found ? 0 : absentTicks + 1;
+    if (absentTicks >= 2 || frameDiff(s.gray, lastShot) >= 22) { needChange = false; absentTicks = 0; }
+    else if (missStreak > 0 && missStreak < 3 && Date.now() - lastShotAt > 1200) needChange = false; // keep retrying a card that wasn't read
     else return;
   }
-  stable = moving < 7 ? stable + 1 : 0;
-  if (stable < 1) { frameColor(''); return; }
-  lastShot = s.gray; lastShotAt = Date.now(); needChange = true;
-  frameColor('ok');
-  analyze(s.big, { manual: false });
+  if (found) {
+    const same = lastDet && Math.abs(found.rect.x - lastDet.rect.x) < found.rect.w * 0.05 && Math.abs(found.rect.w - lastDet.rect.w) < found.rect.w * 0.05;
+    steadyFrames = same && moving < 10 ? steadyFrames + 1 : 0;
+    lastDet = found; noCardSteady = 0;
+    frameColor('ok');
+    if (steadyFrames < 1) { hint('Hold still…', true); return; }
+    capture(v, region, prefer, s);
+  } else {
+    lastDet = null; steadyFrames = 0;
+    frameColor('');
+    noCardSteady = s.contrast >= 22 && moving < 6 ? noCardSteady + 1 : 0;
+    if (noCardSteady >= 4) { noCardSteady = 0; lastShot = s.gray; lastShotAt = Date.now(); needChange = true; analyze(s.big, { manual: false }); }
+    else if (!busy) hint();
+  }
+}
+
+function capture(v, region, prefer, sample) {
+  // Precise pass on the full-resolution frame, with tilt correction.
+  const det = findCard(v, region, { width: 280, prefer });
+  const card = det && det.score >= MIN_CARD_SCORE ? extractCard(v, det) : cropCard(v, root.querySelector('#sc-box'), root.querySelector('#sc-frame'));
+  lastShot = sample?.gray || lastShot; lastShotAt = Date.now(); needChange = true; steadyFrames = 0;
+  analyze(card, { manual: false });
 }
 
 function shoot() {
   const v = root.querySelector('#sc-video');
   if (!v.videoWidth) return;
   navigator.vibrate?.(15);
-  analyze(cropCard(v, root.querySelector('#sc-box'), root.querySelector('#sc-frame')), { manual: true });
+  const box = root.querySelector('#sc-box'), frame = root.querySelector('#sc-frame');
+  const { region, prefer } = viewRegion(v, box, frame);
+  const det = findCard(v, region, { width: 280, prefer });
+  analyze(det && det.score >= MIN_CARD_SCORE ? extractCard(v, det) : cropCard(v, box, frame), { manual: true });
 }
 
 const readLineOf = r => game === 'pokemon'
@@ -195,6 +265,11 @@ async function analyze(cardCanvas, { manual }) {
     hint(bulk() ? 'Reading…' : 'Locked · move anytime', true);
     const r = lockEntry && bulk() ? await recognizeInSet(cardCanvas, game, lockEntry) : await recognize(cardCanvas, game);
     if (!root.isConnected) return;
+    lastCapture = cardCanvas; lastRead = readLineOf(r);
+    // Small rolling log of recent reads (handy when diagnosing scans from the console).
+    const log = (window.__scanLog ||= []);
+    log.push({ at: Date.now(), read: lastRead, found: r.candidates.length, sure: !!r.confident, top: r.candidates[0]?.key || null, bulk: bulk() });
+    if (log.length > 40) log.shift();
     const results = analyze.results = r.candidates;
     if (bulk()) return onBulkResult(r, cardCanvas, manual);
 
@@ -209,8 +284,23 @@ async function analyze(cardCanvas, { manual }) {
           </div>
           <button class="btn block" id="sc-manual" style="margin-top:10px">Search “${esc(r.read.name || '')}”</button></div>`;
         out.querySelector('#sc-manual').onclick = () => openSearch({ game, initial: r.read.name || '' });
-      } else hint("Couldn't read it. Tilt to cut glare.");
+      } else {
+        missStreak++;
+        if (missStreak >= 3) {
+          // Several tries on the same card: stop guessing and show what the camera is getting.
+          analyze.paused = true;
+          out.innerHTML = `<div class="result-card"><h2>Can't read this card</h2>
+            <div class="row" style="align-items:flex-start;gap:12px">
+              <img src="${cardCanvas.toDataURL('image/jpeg', 0.7)}" alt="What the scanner captured" style="width:96px;border-radius:6px;border:1px solid var(--line)">
+              <div class="grow small" style="color:#C6CFDB">This is what the scanner captured${lastRead && !/^\?/.test(lastRead) ? `, and it read “${esc(lastRead)}”` : ''}. Tilt the card away from lights to cut glare, and fill more of the frame.</div>
+            </div>
+            <div class="row" style="margin-top:10px;gap:8px"><button class="btn sm grow" id="sc-next">Try again</button><button class="btn sm grow" id="sc-manual">Search by name</button></div></div>`;
+          out.querySelector('#sc-manual').onclick = () => openSearch({ game, initial: r.read.name && r.read.name !== '?' ? r.read.name : '' });
+          missStreak = 0;
+        } else hint('Reading… hold steady');
+      }
     } else if (r.confident) {
+      missStreak = 0;
       jumpTo(results[0], results.slice(1, 8), readLineOf(r));
       return;
     } else {
