@@ -54,3 +54,11 @@ export async function onAuthChange(fn) {
   if (!sb) return;
   sb.auth.onAuthStateChange((_evt, session) => fn(session?.user ?? null));
 }
+
+// Permanently delete the signed-in account and all of its synced data (server function), then sign out.
+export async function deleteAccount() {
+  const sb = await getClient();
+  const { error } = await sb.rpc('toploader_delete_account');
+  if (error) throw error;
+  await sb.auth.signOut().catch(() => {});
+}

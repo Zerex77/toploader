@@ -1,7 +1,8 @@
 // Account sheet: sign in / sign up, sync status, backup & restore.
 import { esc, modal, toast, timeAgo } from '../ui.js';
-import { supaEnabled, signIn, signUp, signOut, sendReset } from '../supa.js';
-import { sync, push, pull, startSync, exportJSON, importJSON, state } from '../store.js';
+import { supaEnabled, signIn, signUp, signOut, sendReset, deleteAccount } from '../supa.js';
+import { sync, push, pull, startSync, exportJSON, importJSON, state, markAllDirty, clearLocal } from '../store.js';
+import { confirmBox } from '../ui.js';
 import { APP_VERSION } from '../config.js';
 
 export function openAccount() {
@@ -67,10 +68,34 @@ function draw(m) {
       <p>Signed in as <b>${esc(sync.user.email)}</b></p>
       <p class="small muted">${sync.error ? 'Sync error: ' + esc(sync.error) : 'Synced'}</p>
       <div class="row"><button class="btn" id="a-sync">Sync now</button><span class="spacer"></span><button class="btn danger" id="a-out">Sign out</button></div>
-      ${backupHtml()}`;
+      ${backupHtml()}
+      <p class="small" style="margin-top:22px"><a href="#" id="a-del" style="color:var(--down)">Delete account</a></p>`;
+    el.querySelector('#a-del').onclick = e => { e.preventDefault(); confirmDelete(m); };
     el.querySelector('#a-sync').onclick = async () => { try { await push(); await pull(); toast('Synced'); draw(m); } catch (e) { toast(e.message); } };
     el.querySelector('#a-out').onclick = async () => { await signOut(); await startSync(null); toast('Signed out'); draw(m); };
   }
   el.querySelector('[data-x]').onclick = m.close;
   wireBackup(el);
+}
+
+function confirmDelete(parent) {
+  const m = modal(`<h3>Delete account <button class="btn sm" data-close>Cancel</button></h3>
+    <p>This permanently deletes <b>${esc(sync.user.email)}</b> and every card, deck, wishlist and set synced to it. It can't be undone.</p>
+    <p class="small muted">Download a backup first if you might want your collection later.</p>
+    <label class="field"><span>Type DELETE to confirm</span><input class="input" id="d-confirm" autocomplete="off" autocapitalize="characters"></label>
+    <button class="btn danger block" id="d-go" disabled>Delete my account</button>`);
+  const input = m.el.querySelector('#d-confirm'), go = m.el.querySelector('#d-go');
+  input.oninput = () => { go.disabled = input.value.trim().toUpperCase() !== 'DELETE'; };
+  go.onclick = async () => {
+    go.disabled = true; go.textContent = 'Deleting…';
+    try {
+      await deleteAccount();
+      await startSync(null);
+      m.close();
+      const wipe = await confirmBox('Account deleted. Also remove the cards saved on this phone?', 'Remove from this phone');
+      if (wipe) clearLocal(); else markAllDirty();
+      toast(wipe ? 'Account and local data deleted' : 'Account deleted · cards kept on this phone', 3500);
+      draw(parent);
+    } catch (e) { toast('Could not delete: ' + e.message, 4000); go.disabled = false; go.textContent = 'Delete my account'; }
+  };
 }

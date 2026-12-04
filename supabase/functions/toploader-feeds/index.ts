@@ -7,29 +7,41 @@
 //   GET /import?url=                  import a Moxfield or Archidekt deck link
 //   GET /pokemon/meta                 current Pokémon TCG meta decks (Limitless)
 //   POST /bracket                    Commander bracket data via Commander Spellbook (Game Changers, combos…)
-//   GET /snapshot                     daily price snapshot (pg_cron calls this; runs once per day)
+//   GET /snapshot                     daily price snapshot in batches (pg_cron starts it; it chains itself until every tracked card is priced)
 // Deployed with verify_jwt = true: callers send the project anon key (the app and pg_cron do).
 
 const env = {
   SUPABASE_URL: Deno.env.get('SUPABASE_URL'),
   SUPABASE_SERVICE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),
+  SUPABASE_ANON_KEY: Deno.env.get('SUPABASE_ANON_KEY'),
   POKEMON_TCG_API_KEY: Deno.env.get('POKEMON_TCG_API_KEY'),
 };
-let lastSnapshotDay: string | null = null;
+
+// Where the app may call from (browsers enforce this; server-side abuse is handled by rate limits).
+const ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || 'https://zerex77.github.io').split(',');
+const originOk = (o: string | null) => !o || ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
+
+// Requests per caller per 10 minutes (cached responses don't count).
+const LIMITS = { bracket: 40, import: 20, snapshot: 300, default: 90 };
 
 // Small in-memory cache (per running instance).
 const cache = new Map<string, { t: number; body: string }>();
 const TTL = 30 * 60 * 1000;
 
 Deno.serve(async (req: Request) => {
-  if (req.method === 'OPTIONS') return cors(new Response(null, { status: 204 }));
+  const origin = req.headers.get('origin');
+  if (req.method === 'OPTIONS') return cors(new Response(null, { status: 204 }), origin);
+  if (!originOk(origin)) return cors(json({ error: 'Origin not allowed' }, 403), origin);
   const url = new URL(req.url);
   const key = url.pathname.replace(/^.*\/toploader-feeds/, '') + url.search;
   const cacheable = req.method === 'GET' && !/^\/(import|snapshot)/.test(key);
   const hit = cacheable && cache.get(key);
-  if (hit && Date.now() - hit.t < TTL) return cors(new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Cache': 'hit' } }));
+  if (hit && Date.now() - hit.t < TTL) return cors(new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Cache': 'hit' } }), origin);
   let res: Response;
   try {
+    const group = (key.match(/^\/(bracket|import|snapshot)/) || [])[1] || 'default';
+    const ip = (req.headers.get('x-forwarded-for') || req.headers.get('cf-connecting-ip') || 'unknown').split(',')[0].trim();
+    if (!(await allowed(`${group}:${ip}`, LIMITS[group]))) return cors(json({ error: 'Too many requests. Try again in a few minutes.' }, 429), origin);
     res = await route(url, env, req);
   } catch (e) {
     res = json({ error: String((e as Error).message || e) }, 502);
@@ -39,8 +51,26 @@ Deno.serve(async (req: Request) => {
     cache.set(key, { t: Date.now(), body });
     res = new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=1800' } });
   }
-  return cors(res);
+  return cors(res, origin);
 });
+
+// Database-backed rate limit (works across server instances); falls back to per-instance memory.
+const memHits = new Map<string, { t: number; n: number }>();
+async function allowed(key: string, max: number) {
+  try {
+    const r = await sbFetch('rpc/toploader_rate_hit', { method: 'POST', body: JSON.stringify({ p_key: key, p_window_s: 600, p_max: max }) });
+    if (r.ok) return (await r.json()) === true;
+  } catch { /* fall through */ }
+  const now = Date.now(), m = memHits.get(key);
+  if (!m || now - m.t > 600_000) { memHits.set(key, { t: now, n: 1 }); return true; }
+  return ++m.n <= max;
+}
+
+function sbFetch(path: string, init: RequestInit = {}) {
+  return fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, {
+    ...init, headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
+  });
+}
 
 const GN = q => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
 const FEEDS = [
@@ -206,54 +236,87 @@ async function pokemonMeta() {
 
 /* ---------------- daily price snapshot ---------------- */
 
+// Prices the tracked cards (owned or wishlisted by anyone) that haven't been priced today, in batches.
+// Each call works for up to ~100 s, records what it finished, then starts the next call itself
+// until nothing is left. Safe to call any number of times: finished cards are skipped.
 async function snapshotPrices(env) {
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) return { skipped: 'Supabase env not available' };
-  const sb = (path, init = {}) => fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, {
-    ...init, headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
-  });
-  const res = await sb('toploader_tracked_cards?select=card_key');
-  if (!res.ok) throw new Error('Supabase ' + res.status);
-  const keys = (await res.json()).map(r => r.card_key).filter(Boolean);
+  const started = Date.now(), BUDGET = 100_000;
   const day = new Date().toISOString().slice(0, 10);
-  // Run at most once per day, so calling this URL repeatedly costs nothing.
-  if (lastSnapshotDay === day) return { skipped: 'already ran today', day };
-  lastSnapshotDay = day;
-  const rows = [];
-  const poke = keys.filter(k => k.startsWith('pokemon:')).map(k => k.slice(8)).slice(0, 1000);
-  const mtg = keys.filter(k => k.startsWith('mtg:')).map(k => k.slice(4)).slice(0, 1500);
-  // Pokémon prices from TCGdex, 8 cards at a time.
+  const names = await refreshPokemonNames().catch(e => ({ error: String(e.message || e) }));
+  const res = await sbFetch('rpc/toploader_cards_due', { method: 'POST', body: JSON.stringify({ p_limit: 1500 }) });
+  if (!res.ok) throw new Error('Supabase ' + res.status);
+  const due: string[] = (await res.json()).map(r => (typeof r === 'string' ? r : r.toploader_cards_due)).filter(Boolean);
+  const rows = [], done: string[] = [];
   const camel = k => ({ 'reverse-holofoil': 'reverseHolofoil', '1st-edition-holofoil': '1stEditionHolofoil', '1st-edition': '1stEditionNormal', '1st-edition-normal': '1stEditionNormal', 'unlimited-holofoil': 'unlimitedHolofoil' }[k] || k.replace(/-([a-z])/g, (_, c) => c.toUpperCase()));
-  for (let i = 0; i < poke.length; i += 8) {
-    const got = await Promise.all(poke.slice(i, i + 8).map(id => fetch(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(id)}`).then(r => (r.ok ? r.json() : null)).catch(() => null)));
-    for (const c of got) {
-      if (!c) continue;
-      for (const [k, p] of Object.entries(c.pricing?.tcgplayer || {})) {
-        if (!p || typeof p !== 'object') continue;
-        const price = p.marketPrice ?? p.midPrice ?? p.lowPrice;
-        if (price != null) rows.push({ card_key: 'pokemon:' + c.id, day, finish: camel(k), price });
-      }
-    }
-  }
-  for (let i = 0; i < mtg.length; i += 75) {
+  const poke = due.filter(k => k.startsWith('pokemon:'));
+  const mtg = due.filter(k => k.startsWith('mtg:'));
+  // MTG first: 75 cards per Scryfall request, so it's quick.
+  for (let i = 0; i < mtg.length && Date.now() - started < BUDGET; i += 75) {
+    const batch = mtg.slice(i, i + 75);
     const r = await fetch('https://api.scryfall.com/cards/collection', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA, Accept: 'application/json' },
-      body: JSON.stringify({ identifiers: mtg.slice(i, i + 75).map(id => ({ id })) }),
+      body: JSON.stringify({ identifiers: batch.map(k => ({ id: k.slice(4) })) }),
     });
-    if (!r.ok) continue;
+    if (!r.ok) { await new Promise(r2 => setTimeout(r2, 1000)); continue; }
     for (const c of (await r.json()).data || []) {
       const p = c.prices || {};
       if (p.usd) rows.push({ card_key: 'mtg:' + c.id, day, finish: 'nonfoil', price: +p.usd });
       if (p.usd_foil) rows.push({ card_key: 'mtg:' + c.id, day, finish: 'foil', price: +p.usd_foil });
       if (p.usd_etched) rows.push({ card_key: 'mtg:' + c.id, day, finish: 'etched', price: +p.usd_etched });
     }
+    done.push(...batch);
     await new Promise(r2 => setTimeout(r2, 120));
   }
+  // Pokémon from TCGdex, 10 at a time.
+  for (let i = 0; i < poke.length && Date.now() - started < BUDGET; i += 10) {
+    const batch = poke.slice(i, i + 10);
+    const got = await Promise.all(batch.map(k => fetch(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(k.slice(8))}`).then(r => (r.ok ? r.json() : null)).catch(() => null)));
+    for (const c of got) {
+      if (!c) continue;
+      for (const [k, p] of Object.entries(c.pricing?.tcgplayer || {})) {
+        if (!p || typeof p !== 'object') continue;
+        const price = p.marketPrice ?? p.midPrice ?? p.lowPrice;
+        if (price != null && price >= 0) rows.push({ card_key: 'pokemon:' + c.id, day, finish: camel(k), price });
+      }
+    }
+    done.push(...batch);
+  }
   for (let i = 0; i < rows.length; i += 1000) {
-    await sb('toploader_prices?on_conflict=card_key,day,finish', {
+    await sbFetch('toploader_prices?on_conflict=card_key,day,finish', {
       method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows.slice(i, i + 1000)),
     });
   }
-  return { cards: keys.length, rows: rows.length, day };
+  for (let i = 0; i < done.length; i += 1000) {
+    await sbFetch('toploader_snapshot_done?on_conflict=card_key,day', {
+      method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify(done.slice(i, i + 1000).map(card_key => ({ card_key, day }))),
+    });
+  }
+  // More left (or the due list was capped): start the next batch in the background.
+  const more = done.length < due.length || due.length >= 1500;
+  if (more && done.length > 0 && env.SUPABASE_ANON_KEY) {
+    const next = fetch(`${env.SUPABASE_URL}/functions/v1/toploader-feeds/snapshot`, { headers: { Authorization: `Bearer ${env.SUPABASE_ANON_KEY}` } }).catch(() => {});
+    // @ts-ignore EdgeRuntime is provided by Supabase
+    if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(next);
+  }
+  return { day, due: due.length, priced: done.length, rows: rows.length, more, names, seconds: Math.round((Date.now() - started) / 1000) };
+}
+
+// Weekly: refresh the list of every Pokémon card name the scanner snaps readings to.
+async function refreshPokemonNames() {
+  const r = await sbFetch('toploader_meta?key=eq.pokemon_names&select=updated_at');
+  const row = r.ok ? (await r.json())[0] : null;
+  if (row && Date.now() - new Date(row.updated_at).getTime() < 7 * 864e5) return { fresh: true };
+  const res = await fetch('https://api.tcgdex.net/v2/en/cards', { headers: { 'User-Agent': UA } });
+  if (!res.ok) throw new Error('TCGdex ' + res.status);
+  const list = await res.json();
+  const names = [...new Set(list.filter(c => c?.name && !/^(A\d|P-A)/.test(c.id || '')).map(c => c.name))].sort();
+  if (names.length < 1000) throw new Error('names list looks incomplete');
+  await sbFetch('toploader_meta?on_conflict=key', {
+    method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify([{ key: 'pokemon_names', value: names, updated_at: new Date().toISOString() }]),
+  });
+  return { refreshed: names.length };
 }
 
 /* ---------------- commander bracket ---------------- */
@@ -287,9 +350,9 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 }
 
-function cors(res) {
+function cors(res, origin) {
   const r = new Response(res.body, res);
-  r.headers.set('Access-Control-Allow-Origin', Deno.env.get('ALLOWED_ORIGIN') || '*');
+  r.headers.set('Access-Control-Allow-Origin', origin && originOk(origin) ? origin : ORIGINS[0]);
   r.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   r.headers.set('Access-Control-Allow-Headers', 'authorization, apikey, content-type, x-client-info');
   r.headers.set('Vary', 'Origin');

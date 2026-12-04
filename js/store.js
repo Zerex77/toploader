@@ -81,6 +81,19 @@ let quiet = 0;
 export function emit(what = 'change') { if (!quiet) listeners.forEach(fn => fn(what)); }
 
 // Run many writes (e.g. a 2,000-card import) with one re-render and one sync at the end.
+// After deleting the account: keep this phone's cards but treat them as never uploaded.
+export function markAllDirty() {
+  for (const r of Object.values(state.records)) r.dirty = true;
+  save();
+}
+// Remove everything stored on this device.
+export function clearLocal() {
+  for (const k of Object.keys(state)) delete state[k];
+  Object.assign(state, blank());
+  flush();
+  emit();
+}
+
 export function batch(fn) {
   quiet++;
   try { return fn(); } finally { quiet--; if (!quiet) { save(); emit(); schedulePush(); } }
@@ -353,12 +366,5 @@ export async function serverHistory(key) {
   return data;
 }
 
-export async function shareTodayPrices(cards) {
-  const sb = sync.user && await getClient();
-  if (!sb) return;
-  const rows = [];
-  for (const c of cards) for (const v of c.variants || []) if (v.market != null) rows.push({ card_key: c.key, day: today(), finish: v.finish, price: v.market });
-  for (let i = 0; i < rows.length; i += 500) {
-    await sb.from('toploader_prices').upsert(rows.slice(i, i + 500), { onConflict: 'card_key,day,finish', ignoreDuplicates: true });
-  }
-}
+// Shared price history is written by the server's daily job only (signed-in users can't write prices).
+export async function shareTodayPrices() {}

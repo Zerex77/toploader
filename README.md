@@ -124,3 +124,15 @@ Scanner → **Bulk**: every card goes into a tray (no pop-ups); duplicates stack
 **Set lock** (suggested after 3 cards from the same set) reads only the card number and matches it against the
 set's card list on the device. The name and number are read in parallel by two OCR workers.
 The **Reverse / Foil** chip applies that finish to the next cards scanned.
+
+## Running it for other people (v1.9)
+
+- **Prices**: only the server's daily job writes the shared price history; the app can't.
+- **Daily job** (`GET /snapshot`, started by pg_cron at 09:17 UTC): prices every card that anyone owns or has
+  wishlisted, ~100 s per batch, then starts the next batch itself until nothing is due
+  (`toploader_snapshot_done` records what's finished each day). It also refreshes the Pokémon names list weekly.
+- **Feeds server limits**: per caller per 10 minutes (bracket 40, import 20, other uncached 90), counted in
+  `toploader_rate`; browser calls are only accepted from `https://zerex77.github.io` (set `ALLOWED_ORIGINS` to change).
+- **Delete account**: Account → Delete account removes the login and all synced data (`toploader_delete_account()`).
+- Still needed before a public launch: custom SMTP for sign-up emails, Toploader's own Supabase project
+  (it shares Sproutle's), and a privacy policy.
