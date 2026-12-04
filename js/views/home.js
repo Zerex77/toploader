@@ -3,7 +3,7 @@ import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast } from '../ui.js'
 import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state, save, priceAlerts, dismissAlert, decks } from '../store.js';
 import { coverage } from '../decklist.js';
 import { tracked, progress } from '../sets.js';
-import { workerEnabled, getNews } from '../api/feeds.js';
+import { workerEnabled, getNews, getHotCommanders, getPokemonMeta } from '../api/feeds.js';
 import { refreshPrices } from '../api/cards.js';
 import { openSearch } from './add.js';
 import { searchBox, wireSearch } from './usearch.js';
@@ -46,20 +46,37 @@ function draw() {
   const change = prevSnap ? p.total - prevSnap.total : null;
   const rangeLabel = RANGES.find(r => r[0] === range)[1];
 
+  const hour = new Date().getHours();
+  const hello = hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+
   if (!its.length) {
     const ic = d => `<span class="ic"><svg viewBox="0 0 24 24">${d}</svg></span>`;
+    const myDecks = deckRows('all');
     root.innerHTML = `
-      <div class="welcome">
-        <h1>Start your collection</h1>
-        <p>Pokémon and Magic cards, priced live and tracked every day.</p>
+      <div class="h-top"><div><h1 class="h-hello">${hello}</h1><div class="small muted">${today}</div></div></div>
+      ${searchBox('hs')}
+      <section class="h-value h-start">
+        <div class="label">Your collection</div>
+        <div class="big">$0.00</div>
+        <p class="small muted" style="margin:4px 0 12px">Add cards to see what they're worth and how prices move each day.</p>
         <div class="start">
-          <a class="first" href="#/scan">${ic('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9"/>')}<span><b>Scan cards</b><small>Point your camera. Bulk mode handles whole piles.</small></span><span class="chev">›</span></a>
+          <a class="first" href="#/scan">${ic('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9"/>')}<span><b>Scan cards</b><small>Point your camera. Pile mode handles stacks.</small></span><span class="chev">›</span></a>
           <button id="h-import">${ic('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')}<span><b>Import a collection</b><small>From Collectr, TCGplayer, ManaBox, Moxfield…</small></span><span class="chev">›</span></button>
           <button id="h-add">${ic('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<span><b>Search by name</b><small>Find any card and add it by hand.</small></span><span class="chev">›</span></button>
         </div>
-      </div>`;
+      </section>
+      <div class="home-cols"><div>
+        ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list">${myDecks.join('')}</div>` : ''}
+        <div id="h-pop"></div>
+        <div id="h-meta"></div>
+      </div><div>
+        <div id="h-news"></div>
+      </div></div>`;
+    wireSearch(root, 'hs', { onActive: a => { searching = a; } });
     root.querySelector('#h-add').onclick = () => openSearch();
     root.querySelector('#h-import').onclick = async () => (await import('./import.js')).openImport();
+    drawPopular(); drawNews();
     return;
   }
 
@@ -78,13 +95,11 @@ function draw() {
   const gain = g === 'all' && p.cost ? p.total - p.cost : null;
   const next = upNext(g);
   const myDecks = deckRows(g);
-  const hour = new Date().getHours();
-  const hello = hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const ic = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 
   root.innerHTML = `
     <div class="h-top"><div><h1 class="h-hello">${hello}</h1>
-      <div class="small muted">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div></div></div>
+      <div class="small muted">${today}</div></div></div>
     ${searchBox('hs')}
 
     <section class="h-value">
@@ -123,6 +138,7 @@ function draw() {
     </div><div>
       ${recent.length ? `<h2>Recently added</h2><div class="hrow strip">${recent.map(i => `<a href="#/card/${encodeURIComponent(i.key)}" title="${esc(i.name)}"><img loading="lazy" src="${esc(i.image || '')}" alt="${esc(i.name)}"></a>`).join('')}</div>` : ''}
       <div id="h-news"></div>
+      <div id="h-pop"></div>
     </div></div>`;
 
   wireSearch(root, 'hs', { onActive: a => { searching = a; } });
@@ -138,7 +154,7 @@ function draw() {
       toast(`Updated prices for ${n} cards`);
     } catch (err) { toast("Couldn't update prices. Try again in a moment."); b.disabled = false; }
   };
-  drawNews();
+  drawNews(); drawPopular();
 }
 
 // Things worth doing next: price targets hit, decks close to done, sets close to done.
@@ -176,6 +192,25 @@ function deckRows(g) {
         <div class="bar"><i style="width:${Math.round(cv.pct * 100)}%"></i></div></div>
         <div class="v">${d.priced ? money(cv.fullCost, { cents: false }) : ''}${d.priced && cv.missingCost > 0 ? `<small>${money(cv.missingCost)} to finish</small>` : ''}</div></a>`;
     });
+}
+
+// What other players are building: top Commanders this week and the Pokémon meta.
+async function drawPopular() {
+  const pop = root.querySelector('#h-pop'), meta = root.querySelector('#h-meta');
+  if (!pop || !workerEnabled()) return;
+  const g = state.settings.homeGame || 'all';
+  const empty = !items().length;
+  if (g !== 'pokemon') getHotCommanders('week').then(list => {
+    if (!pop.isConnected || !list.length) return;
+    pop.innerHTML = `<h2>Popular Commanders <a class="small" href="#/decks">Browse decks</a></h2><div class="hrow snap">${list.slice(0, 12).map((c, i) => `<a class="mv" href="#/decks">
+      ${c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="">` : '<img alt="">'}
+      <div class="t">${esc(c.name)}</div><div class="small muted">#${i + 1}${c.decks ? ' · ' + c.decks.toLocaleString() + ' decks' : ''}</div></a>`).join('')}</div>`;
+  }).catch(() => {});
+  if (meta && empty) getPokemonMeta().then(list => {
+    if (!meta.isConnected || !list.length) return;
+    meta.innerHTML = `<h2>Top Pokémon decks <a class="small" href="#/decks">More</a></h2><div class="list">${list.slice(0, 5).map(d => `<a class="li" target="_blank" rel="noopener" href="${esc(d.url)}">
+      <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${esc(d.share || '')}</div></div><div class="v small">Lists ↗</div></a>`).join('')}</div>`;
+  }).catch(() => {});
 }
 
 async function drawNews() {
