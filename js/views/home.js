@@ -1,8 +1,11 @@
-// Home dashboard: portfolio value, trend chart, movers, most valuable, recent adds.
+// Home: greeting, value at a glance, quick actions, what to do next, movers, decks, recent adds, news.
 import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast } from '../ui.js';
-import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state, priceAlerts, dismissAlert } from '../store.js';
+import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state, save, priceAlerts, dismissAlert, decks } from '../store.js';
+import { coverage } from '../decklist.js';
+import { tracked, progress } from '../sets.js';
+import { workerEnabled, getNews } from '../api/feeds.js';
 import { refreshPrices } from '../api/cards.js';
-import { openSearch, openAddMenu } from './add.js';
+import { openSearch } from './add.js';
 import { searchBox, wireSearch } from './usearch.js';
 
 let root, range = 30, searching = false;
@@ -60,69 +63,139 @@ function draw() {
     return;
   }
 
-  const ranked = its.map(i => ({ i, unit: unitValue(i), total: itemTotal(i), move: cardMove(i) }));
-  const valuable = [...ranked].sort((a, b) => b.unit - a.unit).slice(0, 8);
-  const movers = ranked.filter(r => r.move && r.unit >= 0.5 && (r.i.value == null || r.i.value === '')).sort((a, b) => Math.abs(b.move.change) - Math.abs(a.move.change)).slice(0, 8);
-  const recent = [...its].sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || '')).slice(0, 8);
-  const gain = p.cost ? p.total - p.cost : null;
+  const g = state.settings.homeGame || 'all';
+  const pick = o => g === 'all' ? o.total : g === 'pokemon' ? o.poke : o.mtg;
+  const scoped = g === 'all' ? its : its.filter(i => i.game === g);
+  const ranked = scoped.map(i => ({ i, unit: unitValue(i), total: itemTotal(i), move: cardMove(i) }));
+  const byValue = [...ranked].sort((a, b) => (b.unit ?? 0) - (a.unit ?? 0));
+  const valuable = byValue.slice(0, byValue.length >= 6 ? 6 : byValue.length >= 3 ? 3 : byValue.length);
+  const movers = ranked.filter(r => r.move && r.unit >= 0.5 && Math.abs(r.move.change) >= 0.005 && (r.i.value == null || r.i.value === '')).sort((a, b) => Math.abs(b.move.change) - Math.abs(a.move.change)).slice(0, 10);
+  const recent = [...scoped].sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || '')).slice(0, 12);
+  const value = pick(p);
+  const startV = prevSnap ? pick(prevSnap) ?? 0 : null;
+  const chg = startV != null ? value - startV : null;
+  const scopedCount = scoped.reduce((t, i) => t + (i.qty || 1), 0);
+  const gain = g === 'all' && p.cost ? p.total - p.cost : null;
+  const next = upNext(g);
+  const myDecks = deckRows(g);
+  const hour = new Date().getHours();
+  const hello = hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const ic = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 
   root.innerHTML = `
+    <div class="h-top"><div><h1 class="h-hello">${hello}</h1>
+      <div class="small muted">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div></div></div>
     ${searchBox('hs')}
-    <div class="hero">
-      <div class="row"><div class="label">Portfolio value</div><span class="spacer"></span>
-        <button class="btn sm" id="h-refresh" aria-label="Refresh prices">Refresh</button>
-        <button class="btn sm primary" id="h-addcards">+ Add cards</button></div>
-      <div class="big">${money(p.total)}</div>
-      <div class="row wrap" style="gap:8px">${change != null ? deltaHtml(change, prevSnap.total) + ` <span class="small muted">past ${rangeLabel.toLowerCase()}</span>` : ''}</div>
-      <div class="chart-wrap">${sparkline(s.map(x => ({ d: x.day, v: x.total })), { w: 600, h: 150, holo: true })}</div>
-      <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="stats">
-        <div class="stat"><b>${p.count.toLocaleString()}</b><span>${p.count === 1 ? 'card' : 'cards'}</span></div>
-        <div class="stat"><b>${money(p.poke, { cents: false })}</b><span>Pokémon</span></div>
-        <div class="stat"><b>${money(p.mtg, { cents: false })}</b><span>MTG</span></div>
+
+    <section class="h-value">
+      <div class="row"><div class="label">Collection value</div><span class="spacer"></span>
+        <div class="seg sm" id="h-game" role="tablist" aria-label="Game">${[['all', 'All'], ['pokemon', 'Pokémon'], ['mtg', 'MTG']].map(([k, l]) => `<button role="tab" aria-selected="${k === g}" data-g="${k}" class="${k === g ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="big">${money(value)}</div>
+      <div class="row wrap" style="gap:8px;min-height:20px">${chg != null ? deltaHtml(chg, startV) + ` <span class="small muted">past ${rangeLabel.toLowerCase()}</span>` : '<span class="small muted">Your value chart fills in as prices update each day.</span>'}</div>
+      <div class="chart-wrap sm">${sparkline(s.map(x => ({ d: x.day, v: pick(x) ?? 0 })), { w: 600, h: 96, holo: true })}</div>
+      <div class="row h-meta">
+        <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
       </div>
-      ${gain != null ? `<div class="small" style="margin-top:10px">Cost basis <span class="mono">${money(p.cost)}</span> · ${deltaHtml(gain, p.cost)} overall</div>` : ''}
-    </div>
+      <div class="h-facts small muted">
+        <span><b class="mono">${scopedCount.toLocaleString()}</b> ${scopedCount === 1 ? 'card' : 'cards'}</span>
+        ${gain != null ? `<span>${deltaHtml(gain, p.cost)} vs. paid</span>` : ''}
+        <button class="linkish" id="h-refresh">${state.meta.lastRefresh ? 'Prices ' + esc(timeAgo(state.meta.lastRefresh)) : 'Update prices'} · Refresh</button>
+      </div>
+    </section>
+
+    <nav class="h-actions" aria-label="Quick actions">
+      <a href="#/scan">${ic('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9" rx="1"/>')}<span>Scan</span></a>
+      <button id="h-search">${ic('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<span>Search</span></button>
+      <a href="#/sets">${ic('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><path d="M14 16.5h5M16.5 14v5"/>')}<span>Sets</span></a>
+      <a href="#/decks">${ic('<rect x="6" y="3.5" width="11" height="15" rx="1.5"/><path d="M4 7v12.5A1.5 1.5 0 0 0 5.5 21H14"/>')}<span>Decks</span></a>
+    </nav>
+
+    ${next.length ? `<h2>Up next</h2><div class="hrow snap">${next.map(n => `<a class="nx ${n.kind}" href="${n.href}">
+      <span class="k">${esc(n.tag)}</span><b>${esc(n.title)}</b><span class="s">${n.sub}</span>
+      ${n.pct != null ? `<span class="bar"><i style="width:${Math.round(n.pct * 100)}%"></i></span>` : ''}</a>`).join('')}</div>` : ''}
+
+    ${movers.length ? `<h2>Movers <small>this week</small></h2><div class="hrow snap">${movers.map(moverCard).join('')}</div>` : ''}
 
     <div class="home-cols"><div>
-    ${alertsHtml()}
-    ${movers.length ? `<h2>Movers <small>7-day change</small></h2><div class="list">${movers.map(moverRow).join('')}</div>` : ''}
+      ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list">${myDecks.join('')}</div>` : ''}
+      <h2>Most valuable <a class="small" href="#/collection">See all</a></h2>
+      <div class="grid h-grid">${valuable.map(r => tile(r.i, r.unit)).join('')}</div>
     </div><div>
-    ${recent.length ? `<h2>Recently added</h2><div class="list">${recent.slice(0, 5).map(recentRow).join('')}</div>` : ''}
-    </div></div>
-    <h2>Most valuable <a class="small" href="#/collection">See all</a></h2>
-    <div class="grid">${valuable.map(r => tile(r.i, r.unit)).join('')}</div>`;
+      ${recent.length ? `<h2>Recently added</h2><div class="hrow strip">${recent.map(i => `<a href="#/card/${encodeURIComponent(i.key)}" title="${esc(i.name)}"><img loading="lazy" src="${esc(i.image || '')}" alt="${esc(i.name)}"></a>`).join('')}</div>` : ''}
+      <div id="h-news"></div>
+    </div></div>`;
 
   wireSearch(root, 'hs', { onActive: a => { searching = a; } });
-  root.querySelector('#h-addcards').onclick = () => openAddMenu();
-  root.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = e => { e.preventDefault(); dismissAlert(b.dataset.dismiss, Number(b.dataset.p)); });
+  root.querySelector('#h-search').onclick = () => openSearch();
+  root.querySelector('#h-game').onclick = e => { const b = e.target.closest('button[data-g]'); if (b) { state.settings.homeGame = b.dataset.g; save(); draw(); } };
+  root.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); dismissAlert(b.dataset.dismiss, Number(b.dataset.p)); });
   root.querySelector('#h-ranges').onclick = e => { const b = e.target.closest('button[data-r]'); if (b) { range = Number(b.dataset.r); draw(); } };
   root.querySelector('#h-refresh').onclick = async e => {
     const b = e.currentTarget;
     b.disabled = true;
     try {
-      const n = await refreshPrices({ onProgress: (d, t) => { b.textContent = `Updating ${d}/${t}`; } });
+      const n = await refreshPrices({ onProgress: (d, t) => { b.textContent = `Updating ${d} of ${t}…`; } });
       toast(`Updated prices for ${n} cards`);
-    } catch (err) { toast('Price refresh failed: ' + err.message); }
-    b.disabled = false; b.textContent = 'Refresh';
+    } catch (err) { toast("Couldn't update prices. Try again in a moment."); b.disabled = false; }
   };
+  drawNews();
 }
 
-function alertsHtml() {
-  const a = priceAlerts();
-  if (!a.length) return '';
-  return `<h2>Price alerts <a class="small" href="#/wishlist">Wishlist</a></h2><div class="list">${a.slice(0, 5).map(({ w, price }) => `<a class="li" href="#/card/${encodeURIComponent(w.key)}">
-    <img class="thumb" loading="lazy" src="${esc(w.image || '')}" alt="">
-    <div class="grow"><div class="t">${esc(w.name)}</div><div class="s">target ${money(w.target)}</div></div>
-    <div class="v" style="color:var(--up)">${money(price)}</div>
-    <button class="btn sm" data-dismiss="${esc(w.key)}" data-p="${price}" aria-label="Dismiss">✕</button></a>`).join('')}</div>`;
+// Things worth doing next: price targets hit, decks close to done, sets close to done.
+function upNext(g) {
+  const out = [];
+  for (const { w, price } of priceAlerts()) {
+    if (g !== 'all' && w.game !== g) continue;
+    out.push({ kind: 'alert', tag: 'Price target hit', title: w.name, sub: `${money(price)} <span class="muted">· your target ${money(w.target)}</span>`, href: '#/card/' + encodeURIComponent(w.key), score: 100 });
+  }
+  for (const d of decks()) {
+    if (g !== 'all' && d.game !== g) continue;
+    const cv = coverage(d);
+    const miss = cv.total - cv.have;
+    if (!cv.total || !miss) continue;
+    out.push({ kind: 'deck', tag: 'Finish a deck', title: d.name, sub: `${miss} ${miss === 1 ? 'card' : 'cards'} to go${d.priced ? ` · ${money(cv.missingCost)}` : ''}`, pct: cv.pct, href: '#/deck/' + encodeURIComponent(d.id), score: 50 + cv.pct * 40 });
+  }
+  for (const t of tracked()) {
+    if (g !== 'all' && t.game !== g) continue;
+    const entry = state.setCache?.[t.key];
+    if (!entry) continue;
+    const pr = progress(entry, 'set');
+    if (!pr.total || pr.have === pr.total) continue;
+    out.push({ kind: 'set', tag: 'Complete a set', title: entry.set.name, sub: `${pr.have} of ${pr.total} · ${pr.total - pr.have} to go`, pct: pr.pct, href: `#/set/${t.game}/${encodeURIComponent(t.setId)}`, score: 40 + pr.pct * 40 });
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, 8);
 }
 
-function recentRow(i) {
-  return `<a class="li" href="#/card/${encodeURIComponent(i.key)}">
-    <img class="thumb" loading="lazy" src="${esc(i.image || '')}" alt="">
-    <div class="grow"><div class="t">${esc(i.name)}</div><div class="s">${esc(i.set || '')}${i.addedAt ? ' · ' + esc(timeAgo(i.addedAt)) : ''}</div></div>
-    <div class="v">${money(unitValue(i))}</div></a>`;
+function deckRows(g) {
+  return decks().filter(d => g === 'all' || d.game === g)
+    .sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')).slice(0, 3)
+    .map(d => {
+      const cv = coverage(d);
+      return `<a class="li" href="#/deck/${encodeURIComponent(d.id)}">
+        <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${d.game === 'mtg' ? 'MTG' : 'Pokémon'} · ${cv.have}/${cv.total} owned</div>
+        <div class="bar"><i style="width:${Math.round(cv.pct * 100)}%"></i></div></div>
+        <div class="v">${d.priced ? money(cv.fullCost, { cents: false }) : ''}${d.priced && cv.missingCost > 0 ? `<small>${money(cv.missingCost)} to finish</small>` : ''}</div></a>`;
+    });
+}
+
+async function drawNews() {
+  const box = root.querySelector('#h-news');
+  if (!box || !workerEnabled()) return;
+  try {
+    const g = state.settings.homeGame || 'all';
+    const news = (await getNews()).filter(n => g === 'all' || n.game === g).slice(0, 4);
+    if (!news.length || !box.isConnected) return;
+    box.innerHTML = `<h2>News <a class="small" href="#/news">More</a></h2><div class="list">${news.map(n => `<a class="news-item" target="_blank" rel="noopener" href="${esc(n.url)}">
+      <div class="src">${esc(n.source)} · ${esc(timeAgo(n.date))}</div><div class="t">${esc(n.title)}</div></a>`).join('')}</div>`;
+  } catch { /* news is optional on Home */ }
+}
+
+function moverCard({ i, unit, move }) {
+  const up = move.change > 0;
+  return `<a class="mv" href="#/card/${encodeURIComponent(i.key)}">
+    <img loading="lazy" src="${esc(i.image || '')}" alt="">
+    <div class="t">${esc(i.name)}</div>
+    <div class="row"><span class="mono">${money(unit)}</span><span class="delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${pct(Math.abs(move.change)).replace('+', '')}</span></div></a>`;
 }
 
 export function tile(i, unit) {
@@ -133,10 +206,3 @@ export function tile(i, unit) {
       <div class="price"><span>${money(unit)}</span></div></div></a>`;
 }
 
-function moverRow({ i, unit, move }) {
-  const cls = move.change > 0 ? 'up' : 'down';
-  return `<a class="li" href="#/card/${encodeURIComponent(i.key)}">
-    <img class="thumb" loading="lazy" src="${esc(i.image || '')}" alt="">
-    <div class="grow"><div class="t">${esc(i.name)}</div><div class="s">${esc(i.set || '')}</div></div>
-    <div class="v">${money(unit)}<small class="delta ${cls}">${move.change > 0 ? '▲' : '▼'} ${pct(Math.abs(move.change)).replace('+', '')}</small></div></a>`;
-}
