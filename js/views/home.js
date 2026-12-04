@@ -8,6 +8,13 @@ let root, range = 30;
 const RANGES = [[7, '7D'], [30, '30D'], [90, '90D'], [365, '1Y'], [0, 'ALL']];
 
 export function render(el) { root = el; draw(); }
+
+// Pull to refresh: fetch fresh prices for everything.
+export async function onPull() {
+  if (!items().length) return;
+  try { const n = await refreshPrices(); toast(`Prices updated for ${n} cards`); }
+  catch (e) { toast("Couldn't update prices. Try again in a moment."); }
+}
 export function refresh() { if (root?.isConnected) draw(); }
 
 // % change for a card over ~7 days: our own history first, then Cardmarket averages (Pokémon).
@@ -35,22 +42,19 @@ function draw() {
   const rangeLabel = RANGES.find(r => r[0] === range)[1];
 
   if (!its.length) {
+    const ic = d => `<span class="ic"><svg viewBox="0 0 24 24">${d}</svg></span>`;
     root.innerHTML = `
-      <h1>Your cards, priced live.</h1>
-      <div class="hero"><div class="label">Portfolio value</div><div class="big">$0.00</div>
+      <div class="welcome">
+        <h1>Start your collection</h1>
+        <p>Pokémon and Magic cards, priced live and tracked every day.</p>
+        <div class="start">
+          <a class="first" href="#/scan">${ic('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9"/>')}<span><b>Scan cards</b><small>Point your camera. Bulk mode handles whole piles.</small></span><span class="chev">›</span></a>
+          <button id="h-import">${ic('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')}<span><b>Import a collection</b><small>From Collectr, TCGplayer, ManaBox, Moxfield…</small></span><span class="chev">›</span></button>
+          <button id="h-add">${ic('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<span><b>Search by name</b><small>Find any card and add it by hand.</small></span><span class="chev">›</span></button>
         </div>
-      <div class="two" style="margin-top:14px">
-        <a class="btn primary" href="#/scan">Scan a card</a>
-        <button class="btn" id="h-add">Search & add</button>
-      </div>
-      <h2>What you can do</h2>
-      <div class="list">
-        ${feature('Scan cards with your camera', 'Point at a card, and Toploader reads the name and number and finds the exact printing.')}
-        ${feature('Live values and trends', 'Market prices from TCGplayer (via Pokémon TCG API and Scryfall), refreshed automatically, with daily history.')}
-        ${feature('Commander deck builder', 'Import or pull popular decks, see what you already own, the cost to finish, and where to buy.')}
-        ${feature('News and releases', 'Set release dates, meta and news for both games in one feed.')}
       </div>`;
     root.querySelector('#h-add').onclick = () => openSearch();
+    root.querySelector('#h-import').onclick = async () => (await import('./import.js')).openImport();
     return;
   }
 
@@ -63,25 +67,27 @@ function draw() {
   root.innerHTML = `
     <div class="hero">
       <div class="row"><div class="label">Portfolio value</div><span class="spacer"></span>
-        <button class="btn sm" id="h-refresh">Refresh</button></div>
+        <button class="btn sm" id="h-refresh" aria-label="Refresh prices">Refresh</button></div>
       <div class="big">${money(p.total)}</div>
-      <div class="row wrap" style="gap:8px">${change != null ? deltaHtml(change, prevSnap.total) + ` <span class="small muted mono">${rangeLabel}</span>` : ''}</div>
+      <div class="row wrap" style="gap:8px">${change != null ? deltaHtml(change, prevSnap.total) + ` <span class="small muted">past ${rangeLabel.toLowerCase()}</span>` : ''}</div>
       <div class="chart-wrap">${sparkline(s.map(x => ({ d: x.day, v: x.total })), { w: 600, h: 150, holo: true })}</div>
       <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="stats">
-        <div class="stat"><b>${p.count.toLocaleString()}</b><span>cards · ${p.unique} unique</span></div>
+        <div class="stat"><b>${p.count.toLocaleString()}</b><span>${p.count === 1 ? 'card' : 'cards'}</span></div>
         <div class="stat"><b>${money(p.poke, { cents: false })}</b><span>Pokémon</span></div>
         <div class="stat"><b>${money(p.mtg, { cents: false })}</b><span>MTG</span></div>
       </div>
       ${gain != null ? `<div class="small" style="margin-top:10px">Cost basis <span class="mono">${money(p.cost)}</span> · ${deltaHtml(gain, p.cost)} overall</div>` : ''}
     </div>
 
+    <div class="home-cols"><div>
     ${alertsHtml()}
     ${movers.length ? `<h2>Movers <small>7-day change</small></h2><div class="list">${movers.map(moverRow).join('')}</div>` : ''}
+    </div><div>
+    ${recent.length ? `<h2>Recently added</h2><div class="list">${recent.slice(0, 5).map(recentRow).join('')}</div>` : ''}
+    </div></div>
     <h2>Most valuable <a class="small" href="#/collection">See all</a></h2>
-    <div class="grid">${valuable.map(r => tile(r.i, r.unit)).join('')}</div>
-    <h2>Recently added</h2>
-    <div class="grid">${recent.map(i => tile(i, unitValue(i))).join('')}</div>`;
+    <div class="grid">${valuable.map(r => tile(r.i, r.unit)).join('')}</div>`;
 
   root.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = e => { e.preventDefault(); dismissAlert(b.dataset.dismiss, Number(b.dataset.p)); });
   root.querySelector('#h-ranges').onclick = e => { const b = e.target.closest('button[data-r]'); if (b) { range = Number(b.dataset.r); draw(); } };
@@ -106,7 +112,12 @@ function alertsHtml() {
     <button class="btn sm" data-dismiss="${esc(w.key)}" data-p="${price}" aria-label="Dismiss">✕</button></a>`).join('')}</div>`;
 }
 
-const feature = (t, d) => `<div class="li" style="cursor:default"><div class="grow"><div class="t">${t}</div><div class="s" style="white-space:normal">${d}</div></div></div>`;
+function recentRow(i) {
+  return `<a class="li" href="#/card/${encodeURIComponent(i.key)}">
+    <img class="thumb" loading="lazy" src="${esc(i.image || '')}" alt="">
+    <div class="grow"><div class="t">${esc(i.name)}</div><div class="s">${esc(i.set || '')}${i.addedAt ? ' · ' + esc(timeAgo(i.addedAt)) : ''}</div></div>
+    <div class="v">${money(unitValue(i))}</div></a>`;
+}
 
 export function tile(i, unit) {
   return `<a class="tile" href="#/card/${encodeURIComponent(i.key)}">
@@ -120,6 +131,6 @@ function moverRow({ i, unit, move }) {
   const cls = move.change > 0 ? 'up' : 'down';
   return `<a class="li" href="#/card/${encodeURIComponent(i.key)}">
     <img class="thumb" loading="lazy" src="${esc(i.image || '')}" alt="">
-    <div class="grow"><div class="t">${esc(i.name)}</div><div class="s">${esc(i.set || '')} · ${esc(move.src)}</div></div>
+    <div class="grow"><div class="t">${esc(i.name)}</div><div class="s">${esc(i.set || '')}</div></div>
     <div class="v">${money(unit)}<small class="delta ${cls}">${move.change > 0 ? '▲' : '▼'} ${pct(Math.abs(move.change)).replace('+', '')}</small></div></a>`;
 }

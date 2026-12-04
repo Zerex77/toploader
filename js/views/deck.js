@@ -1,6 +1,6 @@
 // Deck view: ownership vs collection, cost to complete, where to buy, edit.
 import { esc, money, toast, confirmBox, timeAgo } from '../ui.js';
-import { getRecord, putRecord, deleteRecord, addWant, batch, state } from '../store.js';
+import { getRecord, putRecord, deleteRecord, restoreRecord, addWant, batch, state } from '../store.js';
 import { coverage, priceDeck, tcgplayerMassEntry, toText, isBasic } from '../decklist.js';
 import { openSearch } from './add.js';
 import { modal } from '../ui.js';
@@ -128,7 +128,11 @@ function draw() {
   root.querySelector('#k-copy').onclick = () => copy(toText(missing), 'Missing list copied');
   root.querySelector('#k-export').onclick = () => copy(toText(deck().cards.map(c => ({ ...c, missing: undefined }))), 'Decklist copied');
   root.querySelector('#k-rename').onclick = () => { const n = prompt('Deck name', d.name); if (n) save({ ...deck(), name: n.trim() }); };
-  root.querySelector('#k-del').onclick = async () => { if (await confirmBox(`Delete ${d.name}?`)) { deleteRecord(id); location.hash = '#/decks'; } };
+  root.querySelector('#k-del').onclick = () => {
+    deleteRecord(id);
+    location.hash = '#/decks';
+    toast(`Deleted ${d.name}`, { action: { label: 'Undo', run: () => { restoreRecord(id); location.hash = '#/deck/' + encodeURIComponent(id); } } });
+  };
   root.querySelector('#k-add').onclick = () => openSearch({
     game: d.game, title: 'Add card to deck', onPick: c => {
       const cur = deck();

@@ -26,34 +26,145 @@ export function deltaHtml(change, base) {
   return `<span class="delta ${cls}">${arrow} ${money(Math.abs(change))} (${pct(change / base)})</span>`;
 }
 
-export function toast(msg, ms = 2400) {
+// toast('Saved') · toast('Deleted', { action: { label: 'Undo', run }, ms: 5000 }) · toast(msg, 3000)
+export function toast(msg, opts = {}) {
+  if (typeof opts === 'number') opts = { ms: opts };
+  const { action = null, ms = action ? 5000 : 2600, kind = '' } = opts;
   const el = $('#toast');
-  el.textContent = msg;
+  el.className = kind;
+  el.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button">${esc(action.label)}</button>` : ''}`;
+  if (action) el.querySelector('button').onclick = () => { hide(); action.run(); };
+  // Restart the entrance animation.
+  void el.offsetWidth;
   el.classList.add('show');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => el.classList.remove('show'), ms);
+  function hide() { el.classList.remove('show'); }
+  if (ms !== Infinity) toast._t = setTimeout(hide, ms);
+  return { hide };
 }
 
-// Modal returns a {el, close} handle. onClose fires once.
+// Bottom sheet (centered dialog on wide screens). Returns {el, close}; onClose fires once.
+// Swipe down on the handle or title to dismiss; Escape closes; focus stays inside and returns after.
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function modal(html, { onClose } = {}) {
   const root = $('#modal-root');
+  const opener = document.activeElement;
   const bg = document.createElement('div');
   bg.className = 'modal-bg';
-  bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true" tabindex="-1"><div class="grab" aria-hidden="true"></div>${html}</div>`;
   root.appendChild(bg);
+  const sheet = bg.firstElementChild;
+  const title = sheet.querySelector('h3');
+  if (title) { title.id ||= 'dlg-' + Math.random().toString(36).slice(2, 8); sheet.setAttribute('aria-labelledby', title.id); }
+  document.body.classList.add('sheet-open');
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
-    bg.remove();
     document.removeEventListener('keydown', onKey);
-    onClose?.();
+    const done = () => {
+      bg.remove();
+      if (!root.children.length) document.body.classList.remove('sheet-open');
+      if (opener?.isConnected) opener.focus?.({ preventScroll: true });
+      onClose?.();
+    };
+    if (reduceMotion()) return done();
+    bg.classList.add('closing');
+    setTimeout(done, 180);
   };
-  const onKey = e => { if (e.key === 'Escape') close(); };
+  const focusables = () => [...sheet.querySelectorAll('a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])')].filter(x => x.offsetParent !== null);
+  const onKey = e => {
+    if (root.lastElementChild !== bg) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    if (e.key === 'Tab') {
+      const f = focusables(); if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  };
   bg.addEventListener('click', e => { if (e.target === bg) close(); });
   document.addEventListener('keydown', onKey);
   bg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', close));
-  return { el: bg.firstElementChild, close };
+  // Focus the first field (not on touch, where it would pop the keyboard), else the sheet itself.
+  requestAnimationFrame(() => {
+    const field = matchMedia('(hover: hover)').matches && sheet.querySelector('input:not([type=hidden]):not([type=file]),textarea');
+    (field || sheet).focus({ preventScroll: true });
+  });
+  // Swipe down to dismiss (from the handle/title, or anywhere when scrolled to the top).
+  let y0 = null, dy = 0;
+  sheet.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' || innerWidth >= 720) return;
+    const onTop = e.target.closest('.grab, h3') || sheet.scrollTop <= 0;
+    if (!onTop || e.target.closest('input,textarea,select,.tray-strip,.curve')) return;
+    y0 = e.clientY; dy = 0;
+  });
+  sheet.addEventListener('pointermove', e => {
+    if (y0 == null) return;
+    dy = Math.max(0, e.clientY - y0);
+    if (dy > 4) { sheet.style.transition = 'none'; sheet.style.transform = `translateY(${dy}px)`; bg.style.setProperty('--dim', String(Math.max(0, 1 - dy / 400))); }
+  });
+  const end = () => {
+    if (y0 == null) return;
+    y0 = null;
+    sheet.style.transition = '';
+    if (dy > 110) { sheet.style.transform = 'translateY(100%)'; close(); }
+    else { sheet.style.transform = ''; bg.style.removeProperty('--dim'); }
+  };
+  sheet.addEventListener('pointerup', end);
+  sheet.addEventListener('pointercancel', end);
+  return { el: sheet, close };
+}
+
+// Consistent page header with a back button. back: a hash, or true for history.back().
+export function pageHeader(title, { back = true, sub = '', actions = '' } = {}) {
+  const href = typeof back === 'string' ? back : '#/home';
+  return `<div class="navbar">
+    ${back ? `<a class="back-btn" href="${esc(href)}" ${back === true ? 'data-back' : ''} aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>` : ''}
+    <div class="nb-title"><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
+    ${actions ? `<div class="nb-actions">${actions}</div>` : ''}</div>`;
+}
+
+// Friendly failure state with a retry button. Pass a short "what" ("popular decks").
+export function errorState(what, retryId) {
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  return `<div class="empty err"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg>
+    <b>${offline ? "You're offline" : `Couldn't load ${esc(what)}`}</b><span>${offline ? 'This will load when you reconnect.' : 'The service may be busy. Try again in a moment.'}</span>
+    ${retryId ? `<button class="btn sm" id="${esc(retryId)}">Try again</button>` : ''}</div>`;
+}
+
+// Pull down at the top of the page to refresh. Returns a detach function.
+export function pullToRefresh(el, run) {
+  if (!('ontouchstart' in window)) return () => {};
+  let y0 = null, dy = 0, busy = false;
+  const ind = document.createElement('div');
+  ind.className = 'ptr';
+  ind.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>';
+  el.prepend(ind);
+  const start = e => { if (busy || scrollY > 0 || document.body.classList.contains('sheet-open')) return; y0 = e.touches[0].clientY; dy = 0; };
+  const move = e => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0) { ind.style.cssText = ''; return; }
+    const d = Math.min(90, dy * 0.5);
+    ind.style.cssText = `opacity:${Math.min(1, d / 60)};transform:translate(-50%,${d}px) rotate(${d * 4}deg)`;
+    ind.classList.toggle('ready', d >= 60);
+  };
+  const end = async () => {
+    if (y0 == null) return;
+    const go = Math.min(90, dy * 0.5) >= 60;
+    y0 = null;
+    if (!go) { ind.style.cssText = ''; return; }
+    busy = true;
+    ind.classList.add('spin');
+    ind.style.cssText = 'opacity:1;transform:translate(-50%,56px)';
+    navigator.vibrate?.(10);
+    try { await run(); } finally { busy = false; ind.classList.remove('spin', 'ready'); ind.style.cssText = ''; }
+  };
+  addEventListener('touchstart', start, { passive: true });
+  addEventListener('touchmove', move, { passive: true });
+  addEventListener('touchend', end);
+  return () => { removeEventListener('touchstart', start); removeEventListener('touchmove', move); removeEventListener('touchend', end); ind.remove(); };
 }
 
 export function confirmBox(text, okLabel = 'Delete') {
@@ -69,7 +180,7 @@ export function confirmBox(text, okLabel = 'Delete') {
 // Sparkline / area chart from [{d, v}] points.
 export function sparkline(points, { w = 300, h = 80, area = true, holo = false } = {}) {
   const pts = points.filter(p => p.v != null);
-  if (pts.length < 2) return `<svg viewBox="0 0 ${w} ${h}"><text x="${w / 2}" y="${h / 2}" fill="#8A96A7" font-size="12" font-family="Geist Mono, monospace" text-anchor="middle">No history yet</text></svg>`;
+  if (pts.length < 2) return `<div class="chart-empty"><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="M0 ${h * 0.62} C ${w * 0.25} ${h * 0.5}, ${w * 0.5} ${h * 0.72}, ${w} ${h * 0.45}" fill="none" stroke="#1C2430" stroke-width="2" stroke-dasharray="4 6" vector-effect="non-scaling-stroke"/></svg><span>History builds day by day</span></div>`;
   const vs = pts.map(p => p.v);
   const min = Math.min(...vs), max = Math.max(...vs);
   const span = max - min || 1;

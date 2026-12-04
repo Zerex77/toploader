@@ -8,6 +8,16 @@ import { tile } from './home.js';
 import { finishLabel } from '../api/cards.js';
 
 let root, q = '', binder = '';
+// Big binders render in chunks as you scroll; `shown` survives navigation so Back restores your place.
+const CHUNK = 80;
+let shown = CHUNK, io = null, lastKey = '';
+
+export async function onPull() {
+  const { refreshPrices } = await import('../api/cards.js');
+  const { toast } = await import('../ui.js');
+  try { const n = await refreshPrices(); toast(`Prices updated for ${n} cards`); } catch { toast("Couldn't update prices. Try again in a moment."); }
+}
+export function leave() { io?.disconnect(); io = null; }
 
 export function render(el) {
   root = el;
@@ -16,7 +26,7 @@ export function render(el) {
     ${binderNav('cards')}
     <div class="row"><h1>Binder</h1><span class="spacer"></span><button class="btn" id="c-import">Import</button><button class="btn primary" id="c-add">+ Add card</button></div>
     <p class="sub" id="c-sum"></p>
-    <div class="search">${searchIcon}<input class="input" id="c-q" placeholder="Filter by name, set or number" value="${esc(q)}"></div>
+    <div class="search">${searchIcon}<input class="input" type="search" id="c-q" placeholder="Filter by name, set or number" value="${esc(q)}" aria-label="Filter your binder" enterkeyhint="search"></div>
     <div class="row wrap" style="margin:10px 0">
       <div class="seg" id="c-game">${['all', 'pokemon', 'mtg'].map(g => `<button data-g="${g}" class="${st.game === g ? 'on' : ''}">${{ all: 'All', pokemon: 'Pokémon', mtg: 'MTG' }[g]}</button>`).join('')}</div>
       <select class="input" id="c-sort" style="width:auto">
@@ -26,8 +36,7 @@ export function render(el) {
     </div>
     <div class="chips" id="c-binders"></div>
     <div id="c-out" style="margin-top:12px"></div>
-    <h2>Backup</h2>
-    <div class="row wrap"><button class="btn sm" id="c-csv">Export CSV</button></div>`;
+    <div class="row" style="justify-content:center;margin-top:20px"><button class="btn sm" id="c-csv">Export CSV</button></div>`;
 
   root.querySelector('#c-add').onclick = () => openSearch();
   root.querySelector('#c-import').onclick = () => openImport();
@@ -71,14 +80,25 @@ function draw() {
     return;
   }
   if (!list.length) { out.innerHTML = '<div class="empty"><b>Nothing matches</b>Try clearing the filters.</div>'; return; }
+  // Reset the window when the filter/sort changes.
+  const key = [q, binder, state.settings.game, state.settings.sort, state.settings.view].join('|');
+  if (key !== lastKey) { shown = CHUNK; lastKey = key; }
+  const page = list.slice(0, shown);
+  const more = list.length > shown;
   if (state.settings.view === 'list') {
-    out.innerHTML = `<div class="list">${list.map(i => `<a class="li" href="#/card/${encodeURIComponent(i.key)}">
+    out.innerHTML = `<div class="list">${page.map(i => `<a class="li" href="#/card/${encodeURIComponent(i.key)}">
       <img class="thumb" loading="lazy" src="${esc(i.image || '')}" alt="">
       <div class="grow"><div class="t">${esc(i.name)}${i.qty > 1 ? ` <span class="muted">×${i.qty}</span>` : ''}</div>
         <div class="s">${esc(i.set || '')} · #${esc(i.number || '')} · ${esc(finishLabel(i.game, i.finish))}${i.grade ? ' · ' + esc(i.grade) : ''}${i.binder ? ' · ' + esc(i.binder) : ''}</div></div>
       <div class="v">${money(unitValue(i))}${i.qty > 1 ? `<small class="muted">${money(itemTotal(i))} total</small>` : ''}</div></a>`).join('')}</div>`;
   } else {
-    out.innerHTML = `<div class="grid">${list.map(i => tile(i, unitValue(i))).join('')}</div>`;
+    out.innerHTML = `<div class="grid">${page.map(i => tile(i, unitValue(i))).join('')}</div>`;
+  }
+  io?.disconnect();
+  if (more) {
+    out.insertAdjacentHTML('beforeend', `<div class="more-sentinel" aria-hidden="true"></div><p class="small muted" style="text-align:center">Showing ${shown.toLocaleString()} of ${list.length.toLocaleString()}</p>`);
+    io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { shown += CHUNK; draw(); } }, { rootMargin: '800px 0px' });
+    io.observe(out.querySelector('.more-sentinel'));
   }
 }
 

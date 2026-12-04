@@ -1,5 +1,5 @@
 // Card detail: art, prices per finish, value history, your copies, where to buy.
-import { esc, money, pct, sparkline, gameChip } from '../ui.js';
+import { esc, money, pct, sparkline, gameChip, pageHeader, errorState } from '../ui.js';
 import { card as cached, cacheCard, wantFor, items, unitValue, itemTotal, localHistory, serverHistory } from '../store.js';
 import { pokemonByIds } from '../api/pokemon.js';
 import { mtgCollection } from '../api/mtg.js';
@@ -17,7 +17,7 @@ export async function render(el, param) {
   if (!c) {
     root.innerHTML = '<div class="skeleton" style="height:300px"></div>';
     c = await fetchCard(key);
-    if (!c) { root.innerHTML = '<div class="empty"><b>Card not found</b><a href="#/collection">Back to collection</a></div>'; return; }
+    if (!c) { root.innerHTML = `${pageHeader('Card', { back: '#/collection' })}${errorState('this card', 'cd-retry')}`; root.querySelector('#cd-retry').onclick = () => render(root, key); return; }
     cacheCard(c);
   }
   const mine = items().filter(i => i.key === key);
@@ -64,8 +64,8 @@ function draw() {
   const ownedVal = mine.reduce((s, i) => s + itemTotal(i), 0);
   const t = c.trend;
   root.innerHTML = `
-    <a href="javascript:history.back()" class="small">‹ Back</a>
-    <div class="detail" style="margin-top:10px">
+    <div class="navbar"><a class="back-btn" href="#/collection" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><span class="spacer"></span></div>
+    <div class="detail">
       <div class="art"><img src="${esc(c.imageLarge || c.image || '')}" alt="${esc(c.name)}"></div>
       <div>
         <div class="row wrap">${gameChip(c.game)}${c.rarity ? `<span class="chip">${esc(c.rarity)}</span>` : ''}</div>

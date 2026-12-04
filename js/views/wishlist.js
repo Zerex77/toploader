@@ -1,6 +1,6 @@
 // Wishlist: cards you want, current prices, target-price alerts, buy everything at once.
 import { esc, money, toast, confirmBox } from '../ui.js';
-import { wants, wantPrice, card as cached, isOwned, removeWant, priceAlerts } from '../store.js';
+import { wants, wantPrice, card as cached, isOwned, removeWant, priceAlerts, restoreRecord, batch } from '../store.js';
 import { fetchMissingWants } from '../api/cards.js';
 import { tcgplayerMassEntry } from '../decklist.js';
 import { openWantSheet } from './want.js';
@@ -37,7 +37,9 @@ function draw() {
   root.querySelector('#w-notif')?.addEventListener('click', async () => { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Notifications on' : 'Notifications blocked'); draw(); });
   root.querySelector('#w-clean')?.addEventListener('click', async () => {
     const owned = list.filter(x => x.owned);
-    if (await confirmBox(`Remove ${owned.length} card${owned.length > 1 ? 's' : ''} you now own?`, 'Remove')) owned.forEach(x => removeWant(x.w.key));
+    const ids = owned.map(x => x.w.id);
+    owned.forEach(x => removeWant(x.w.key));
+    toast(`Removed ${owned.length} card${owned.length > 1 ? 's' : ''} you own`, { action: { label: 'Undo', run: () => batch(() => ids.forEach(restoreRecord)) } });
   });
   root.querySelectorAll('[data-edit]').forEach(b => b.onclick = e => {
     e.preventDefault();

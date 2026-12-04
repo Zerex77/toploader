@@ -1,5 +1,5 @@
 // One set: owned vs missing, completion by mode, cost to finish, want the missing cards.
-import { esc, money, toast, confirmBox } from '../ui.js';
+import { esc, money, toast, confirmBox, pageHeader, errorState } from '../ui.js';
 import { loadSet, progress, isTracked, toggleTrack, wantMissing, inMode } from '../sets.js';
 import { finishLabel } from '../api/cards.js';
 import { state } from '../store.js';
@@ -13,7 +13,7 @@ export async function render(el, param) {
   entry = state.setCache?.[`${game}:${id}`] || null;
   filter = 'all'; err = null;
   if (!entry) {
-    root.innerHTML = `<a href="#/sets" class="small">‹ Sets</a><h1>Loading set…</h1><div class="bar" style="margin-top:12px"><i id="ld" style="width:0"></i></div><p class="small muted mono" id="ld-t"></p>`;
+    root.innerHTML = `${pageHeader('Loading set…', { back: '#/sets' })}<div class="bar" style="margin-top:12px"><i id="ld" style="width:0"></i></div><p class="small muted mono" id="ld-t"></p>`;
   } else draw();
   try {
     const fresh = await loadSet(game, id, (d, t) => {
@@ -28,7 +28,7 @@ export async function render(el, param) {
 export function refresh() { if (root?.isConnected && entry) draw(); }
 
 function draw() {
-  if (!entry) { root.innerHTML = `<a href="#/sets" class="small">‹ Sets</a><div class="empty"><b>Couldn't load this set</b>${esc(err || '')}</div>`; return; }
+  if (!entry) { root.innerHTML = `${pageHeader('Set', { back: '#/sets' })}${errorState('this set', 'st-retry')}`; root.querySelector('#st-retry').onclick = () => render(root, `${game}/${id}`); return; }
   const { set } = entry;
   const hasSecrets = set.official && entry.cards.some(c => !inMode(c, set, 'set'));
   const modes = [['set', 'Set'], ...(hasSecrets ? [['full', game === 'mtg' ? '+ Variants' : '+ Secrets']] : []), ['master', 'Master']];
@@ -39,11 +39,7 @@ function draw() {
   if (filter === 'missing') slots = slots.filter(s => !s.owned);
   if (filter === 'owned') slots = slots.filter(s => s.owned);
   root.innerHTML = `
-    <a href="#/sets" class="small">‹ Sets</a>
-    <div class="row" style="margin-top:8px;gap:12px">
-      ${set.logo ? `<img src="${esc(set.logo)}" alt="" style="height:40px;max-width:120px;object-fit:contain">` : set.symbol ? `<img class="sym" src="${esc(set.symbol)}" alt="">` : ''}
-      <div class="grow"><h1 style="margin:0">${esc(set.name)}</h1><div class="small muted">${esc(id.toUpperCase())}${set.released ? ' · ' + esc(set.released) : ''}</div></div>
-    </div>
+    ${pageHeader(esc(set.name), { back: '#/sets', sub: `${esc(id.toUpperCase())}${set.released ? ' · ' + esc(set.released) : ''}`, actions: set.logo ? `<img src="${esc(set.logo)}" alt="" style="height:36px;max-width:110px;object-fit:contain">` : '' })}
     <div class="seg" id="st-mode" style="margin:14px 0 10px">${modes.map(([m, l]) => `<button data-m="${m}" class="${m === mode ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="row"><b class="mono" style="font-size:22px">${p.have} / ${p.total}</b><span class="spacer"></span><span class="mono muted">${Math.round(p.pct * 100)}%</span></div>
     <div class="bar big"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></div>

@@ -34,7 +34,7 @@ function draw() {
     ${binderNav('sets')}
     <div class="row"><h1>Sets</h1><span class="spacer"></span><button class="btn" id="s-add">+ Track a set</button></div>
     ${list.length ? `<div class="list">${list.map(r => `<a class="li" href="#/set/${r.game}/${encodeURIComponent(r.id)}">
-      ${r.symbol ? `<img class="sym" src="${esc(r.symbol)}" alt="" loading="lazy">` : '<span class="sym"></span>'}
+      ${r.symbol ? `<img class="sym" src="${esc(r.symbol)}" alt="" loading="lazy">` : `<span class="sym fallback" aria-hidden="true">${esc(r.id.slice(0, 4).toUpperCase())}</span>`}
       <div class="grow"><div class="t">${esc(r.name)}</div>
         <div class="bar"><i style="width:${r.base ? Math.min(100, Math.round(100 * r.have / r.base)) : 0}%"></i></div></div>
       <div class="v">${r.base ? `${r.have}/${r.base}` : r.have}${r.extra > 0 && r.base ? `<small>+${r.extra} secret</small>` : `<small>${r.base ? Math.round(100 * r.have / r.base) + '%' : ''}</small>`}</div></a>`).join('')}</div>`
@@ -55,7 +55,7 @@ function pickSet() {
     const t = q.value.trim().toLowerCase();
     const list = (game === 'mtg' ? d.filter(x => ['expansion', 'core', 'masters', 'draft_innovation', 'commander', 'funny'].includes(x.type)) : [...d].reverse())
       .filter(x => !t || x.name.toLowerCase().includes(t) || x.id.toLowerCase() === t).slice(0, 60);
-    out.innerHTML = list.map(x => `<a class="li" href="#/set/${game}/${encodeURIComponent(x.id)}">${x.symbol ? `<img class="sym" src="${esc(x.symbol)}" alt="" loading="lazy">` : '<span class="sym"></span>'}<div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.id.toUpperCase())}${x.official ? ` · ${x.official} cards` : ''}</div></div></a>`).join('') || '<div class="empty">No sets found</div>';
+    out.innerHTML = list.map(x => `<a class="li" href="#/set/${game}/${encodeURIComponent(x.id)}">${x.symbol ? `<img class="sym" src="${esc(x.symbol)}" alt="" loading="lazy">` : `<span class="sym fallback" aria-hidden="true">${esc(x.id.slice(0, 4).toUpperCase())}</span>`}<div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.id.toUpperCase())}${x.official ? ` · ${x.official} cards` : ''}</div></div></a>`).join('') || '<div class="empty">No sets found</div>';
   };
   m.el.querySelector('#p-game').onclick = e => { const b = e.target.closest('button'); if (!b) return; game = b.dataset.g; m.el.querySelectorAll('#p-game button').forEach(x => x.classList.toggle('on', x === b)); show(); };
   q.addEventListener('input', debounce(show, 200));

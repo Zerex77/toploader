@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090D">
+  <meta name="description" content="Track your Pokémon and Magic: The Gathering collection: live values, camera scanning, deck builder and news.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Toploader">
@@ -22,18 +23,19 @@
       <svg class="logo" viewBox="0 0 110 140" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3FF0D6"/><stop offset=".55" stop-color="#8B7CFF"/><stop offset="1" stop-color="#FF5FCB"/></linearGradient></defs><path d="M6 14V128Q6 134 12 134H98Q104 134 104 128V14" fill="none" stroke="#E8EDF4" stroke-width="10"/><path d="M0 6H110" stroke="#E8EDF4" stroke-width="10"/><path d="M22 22H88V40H64V118H46V40H22Z" fill="url(#lg)"/></svg>
       <span>TOPLOADER</span>
     </a>
+    <div id="net" class="net" role="status" hidden>Offline · showing saved prices</div>
     <div class="topbar-right">
-      <span id="sync-dot" class="sync-dot" title="Sync status"></span>
       <button id="account-btn" class="icon-btn" aria-label="Account">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
       </button>
     </div>
   </header>
 
-  <main id="view" tabindex="-1"></main>
+  <a class="skip" href="#view">Skip to content</a>
+  <main id="view" tabindex="-1" aria-live="off"></main>
 
   <nav class="tabbar" aria-label="Main">
-    <a href="#/home" data-tab="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
+    <a href="#/home" data-tab="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
     <a href="#/collection" data-tab="collection"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="9" rx="1"/><rect x="14" y="4" width="7" height="9" rx="1"/><rect x="3" y="15" width="18" height="5" rx="1"/></svg><span>Binder</span></a>
     <a href="#/scan" data-tab="scan" class="scan-tab" aria-label="Scan"><span class="diamond"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9"/></svg></span></a>
     <a href="#/decks" data-tab="decks"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="16" rx="1.5"/><path d="M3 7v12a2 2 0 0 0 2 2h10"/></svg><span>Decks</span></a>

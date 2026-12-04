@@ -1,6 +1,6 @@
 // Shared sheets: search for a card, add it to the collection, edit an owned item.
 import { esc, money, modal, toast, debounce, searchIcon, gameChip, confirmBox } from '../ui.js';
-import { addItem, putRecord, deleteRecord, items, priceFor, cacheCard, card as cachedCard } from '../store.js';
+import { addItem, putRecord, deleteRecord, restoreRecord, items, priceFor, cacheCard, card as cachedCard } from '../store.js';
 import { searchCards, finishLabel } from '../api/cards.js';
 
 const CONDITIONS = ['NM', 'LP', 'MP', 'HP', 'DMG'];
@@ -138,7 +138,8 @@ export function openEditItem(item) {
   });
   m.el.querySelector('#f-del').addEventListener('click', async () => {
     m.close();
-    if (await confirmBox(`Remove ${item.name} from your collection?`, 'Remove')) { deleteRecord(item.id); toast('Removed'); }
+    deleteRecord(item.id);
+    toast(`Removed ${item.name}`, { action: { label: 'Undo', run: () => restoreRecord(item.id) } });
   });
 }
 

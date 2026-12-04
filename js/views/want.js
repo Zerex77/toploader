@@ -1,6 +1,6 @@
 // Wishlist sheet: want a card, set a target price for an alert.
 import { esc, money, modal, toast } from '../ui.js';
-import { addWant, removeWant, wantFor, priceFor } from '../store.js';
+import { addWant, removeWant, wantFor, priceFor, restoreRecord } from '../store.js';
 import { finishLabel } from '../api/cards.js';
 
 export function openWantSheet(c) {
@@ -26,5 +26,9 @@ export function openWantSheet(c) {
     toast(cur ? 'Saved' : 'Added to wishlist');
     m.close();
   };
-  m.el.querySelector('#w-del')?.addEventListener('click', () => { removeWant(c.key); toast('Removed from wishlist'); m.close(); });
+  m.el.querySelector('#w-del')?.addEventListener('click', () => {
+    const id = wantFor(c.key)?.id;
+    removeWant(c.key); m.close();
+    toast('Removed from wishlist', { action: { label: 'Undo', run: () => restoreRecord(id) } });
+  });
 }

@@ -1,5 +1,5 @@
 // Toploader app entry: routing, tab bar, sync indicator, background price refresh.
-import { $, $$, toast } from './ui.js';
+import { $, $$, toast, esc, pullToRefresh } from './ui.js';
 import { on, initSync, sync, state, init, save } from './store.js';
 import { needsRefresh, refreshPrices } from './api/cards.js';
 import { onAuthChange, supaEnabled } from './supa.js';
@@ -20,6 +20,12 @@ const routes = {
 };
 
 let current = null; // {name, mod}
+let detachPull = () => {};
+let navDepth = 0;
+// Remember where you were on each screen so Back returns to the same spot.
+const scrollMemory = new Map();
+const stack = [];
+let lastHash = location.hash;
 
 async function route() {
   const hash = location.hash.replace(/^#\/?/, '') || 'home';
@@ -28,22 +34,76 @@ async function route() {
   const [name, ...rest] = hash.split('/');
   const param = rest.map(decodeURIComponent).join('/');
   const load = routes[name] || routes.home;
+  scrollMemory.set(lastHash, scrollY);
+  const isBack = stack.length > 1 && stack[stack.length - 2] === location.hash;
+  if (isBack) stack.pop(); else stack.push(location.hash);
+  lastHash = location.hash;
   current?.mod?.leave?.();
+  detachPull();
   const tab = { card: 'collection', deck: 'decks', wishlist: 'collection', sets: 'collection', set: 'collection' }[name] || name;
-  $$('.tabbar a').forEach(a => a.classList.toggle('active', a.dataset.tab === tab));
+  $$('.tabbar a').forEach(a => {
+    const on = a.dataset.tab === tab;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
   const view = $('#view');
   try {
     const mod = await load();
     current = { name, mod };
     view.innerHTML = '';
+    view.classList.remove('enter');
     await mod.render(view, param);
+    void view.offsetWidth;
+    view.classList.add('enter');
     view.focus({ preventScroll: true });
-    if (!rest.length) window.scrollTo(0, 0);
+    const y = isBack ? scrollMemory.get(location.hash) || 0 : 0;
+    window.scrollTo(0, y);
+    if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+    document.title = (view.querySelector('h1')?.textContent?.trim() || 'Toploader') + (name === 'home' ? '' : ' · Toploader');
+    if (mod.onPull) detachPull = pullToRefresh(view, () => mod.onPull());
   } catch (e) {
     console.error(e);
-    view.innerHTML = `<div class="empty"><b>Something went wrong</b>${e.message}</div>`;
+    view.innerHTML = `<div class="empty err"><b>This screen didn't load</b>${esc(e.message || '')}<br><button class="btn sm" id="r-retry" style="margin-top:12px">Try again</button></div>`;
+    view.querySelector('#r-retry').onclick = route;
   }
 }
+
+// Back buttons: go back in history when we came from inside the app, else to the fallback link.
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-back]');
+  if (b && stack.length > 1) { e.preventDefault(); history.back(); }
+});
+
+// Keyboard: "/" jumps to search, "s" opens the scanner (when not typing).
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.body.classList.contains('sheet-open')) return;
+  if (e.key === '/') { const f = $('#view input[type=search], #view .search input'); if (f) { e.preventDefault(); f.focus(); } }
+  if (e.key === 's' && current?.name !== 'scan') location.hash = '#/scan';
+});
+
+// Images fade in when loaded; broken ones get a quiet placeholder.
+document.addEventListener('load', e => { if (e.target.tagName === 'IMG') e.target.classList.add('loaded'); }, true);
+document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.classList.add('broken'); }, true);
+
+// Offline banner.
+function netBanner() {
+  const off = navigator.onLine === false;
+  document.body.classList.toggle('offline', off);
+  $('#net').hidden = !off;
+}
+addEventListener('online', () => { netBanner(); toast('Back online'); });
+addEventListener('offline', netBanner);
+
+// Unexpected errors: log them, tell the user once in a while (not for network hiccups).
+let lastErr = 0;
+function reportError(err) {
+  const msg = String(err?.message || err || '');
+  if (/fetch|network|load failed|aborted|NetworkError/i.test(msg)) return;
+  console.error(err);
+  if (Date.now() - lastErr > 30000) { lastErr = Date.now(); toast('Something went wrong. If it keeps happening, reload the app.', 4000); }
+}
+addEventListener('error', e => reportError(e.error || e.message));
+addEventListener('unhandledrejection', e => reportError(e.reason));
 
 // Re-render the current view when data changes (debounced; views can opt out).
 let rerenderTimer;
@@ -53,14 +113,19 @@ on(what => {
   rerenderTimer = setTimeout(() => { if (current?.mod?.refresh) current.mod.refresh(); }, 120);
 });
 
+// Sync status lives on the account button: green = synced, pulsing = syncing, red = problem.
 function updateSyncDot() {
-  const dot = $('#sync-dot');
-  dot.className = 'sync-dot ' + ({ ok: 'ok', busy: 'busy', err: 'err' }[sync.status] || '');
-  dot.title = sync.user ? `Synced as ${sync.user.email}${sync.error ? ' — ' + sync.error : ''}` : (supaEnabled() ? 'Not signed in — saved on this device only' : 'Local mode — saved on this device');
+  const btn = $('#account-btn');
+  const st = sync.user ? ({ ok: 'ok', busy: 'busy', err: 'err' }[sync.status] || 'ok') : 'local';
+  btn.dataset.sync = st;
+  const label = sync.user ? `Account, ${sync.error ? 'sync problem' : st === 'busy' ? 'syncing' : 'synced'}` : 'Account, not signed in';
+  btn.setAttribute('aria-label', label);
+  btn.title = sync.user ? `Signed in as ${sync.user.email}${sync.error ? ' — ' + sync.error : ''}` : 'Sign in to sync across devices';
 }
 
 async function boot() {
   await init();
+  netBanner();
   window.toploader = { state, save }; // handy for debugging from the console
   window.addEventListener('hashchange', route);
   $('#account-btn').addEventListener('click', openAccount);
@@ -73,9 +138,16 @@ async function boot() {
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => reg.update()).catch(() => {});
-    // When a new version takes over, reload once so the new code runs.
-    let reloaded = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+    // A new version took over: offer a reload instead of yanking the page out from under the user.
+    const hadController = !!navigator.serviceWorker.controller;
+    let offered = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || offered) return;
+      offered = true;
+      if (current?.name === 'scan' || document.body.classList.contains('sheet-open')) {
+        toast('Update ready', { action: { label: 'Reload', run: () => location.reload() }, ms: Infinity });
+      } else toast('Toploader was updated', { action: { label: 'Reload', run: () => location.reload() }, ms: 12000 });
+    });
   }
 }
 

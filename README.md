@@ -136,3 +136,11 @@ The **Reverse / Foil** chip applies that finish to the next cards scanned.
 - **Delete account**: Account → Delete account removes the login and all synced data (`toploader_delete_account()`).
 - Still needed before a public launch: custom SMTP for sign-up emails, Toploader's own Supabase project
   (it shares Sproutle's), and a privacy policy.
+
+## v2.0 polish
+
+Shared UI building blocks in `js/ui.js`: swipe-to-dismiss sheets with focus trapping, toasts with actions (Undo),
+`pageHeader`, `errorState` (with retry), `pullToRefresh`. App shell (`js/app.js`): screen transitions, scroll
+restoration on Back, "update ready" prompt instead of a forced reload, offline banner, global error reporting,
+keyboard shortcuts (`/` search, `s` scan), sync status on the account button. Binder renders in chunks of 80.
+Desktop (≥1000px) uses a left navigation rail. Motion respects "reduce motion".

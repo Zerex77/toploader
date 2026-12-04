@@ -1,5 +1,5 @@
 // News & releases: upcoming/recent sets for both games, plus a merged news feed.
-import { esc, timeAgo } from '../ui.js';
+import { esc, timeAgo, errorState } from '../ui.js';
 import { mtgSets } from '../api/mtg.js';
 import { pokemonSets } from '../api/pokemon.js';
 import { workerEnabled, getNews } from '../api/feeds.js';
@@ -60,6 +60,7 @@ async function drawFeed() {
       <div class="src">${esc(n.source)} · ${esc(timeAgo(n.date))}</div><div class="t">${esc(n.title)}</div>${n.summary ? `<div class="d">${esc(n.summary)}</div>` : ''}</a>`).join('')}</div>`
       : '<div class="empty"><b>No news right now</b></div>';
   } catch (e) {
-    box.innerHTML = `<div class="empty"><b>Couldn't load news</b>${esc(e.message)}</div>`;
+    box.innerHTML = errorState('the news', 'nw-retry');
+    box.querySelector('#nw-retry').onclick = () => drawFeed();
   }
 }

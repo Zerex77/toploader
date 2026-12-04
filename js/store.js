@@ -117,6 +117,14 @@ export function putRecord(kind, data, id = data.id || uid()) {
   return rec;
 }
 
+// Put a deleted record back (Undo).
+export function restoreRecord(id) {
+  const r = state.records[id];
+  if (!r) return;
+  r.deleted = false; r.dirty = true; r.updatedAt = new Date().toISOString();
+  save(); emit(); schedulePush();
+}
+
 export function deleteRecord(id) {
   const r = state.records[id];
   if (!r) return;

@@ -1,6 +1,6 @@
 // Decks hub: my decks, new/import, popular Commander decks, Pokémon meta decks.
 import { analyzeMtg, deckHash } from '../power.js';
-import { esc, money, modal, toast } from '../ui.js';
+import { esc, money, modal, toast, errorState } from '../ui.js';
 import { decks, putRecord } from '../store.js';
 import { parseDecklist, coverage } from '../decklist.js';
 import { workerEnabled, getHotCommanders, getAverageDeck, importDeckUrl, getPokemonMeta } from '../api/feeds.js';
@@ -74,7 +74,8 @@ async function drawHot() {
       } catch (err) { toast('Could not load deck: ' + err.message); }
     };
   } catch (e) {
-    box.innerHTML = `<div class="empty"><b>Couldn't load popular decks</b>${esc(e.message)}</div>`;
+    box.innerHTML = errorState('popular decks', 'pd-retry');
+    box.querySelector('#pd-retry').onclick = () => drawHot();
   }
 }
 
@@ -87,7 +88,8 @@ async function drawPokeMeta() {
     box.innerHTML = `<div class="list">${list.slice(0, 12).map(d => `<a class="li" target="_blank" rel="noopener" href="${esc(d.url)}">
       <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${esc(d.share || '')}${d.count ? ` · ${d.count} players` : ''}</div></div><div class="v small">Lists ↗</div></a>`).join('')}</div>`;
   } catch {
-    box.innerHTML = `<p class="small muted">Couldn't load the meta right now. <a target="_blank" rel="noopener" href="https://limitlesstcg.com/decks">Open Limitless TCG ↗</a></p>`;
+    box.innerHTML = errorState('the Pokémon meta', 'pm-retry');
+    box.querySelector('#pm-retry').onclick = () => drawPokeMeta();
   }
 }
 
