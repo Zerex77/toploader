@@ -1,5 +1,6 @@
 // Card detail: art, prices per finish, value history, your copies, where to buy.
-import { esc, money, pct, sparkline, gameChip, pageHeader, errorState } from '../ui.js';
+import { esc, money, pct, sparkline, gameChip, pageHeader, errorState, toast } from '../ui.js';
+import { myProfile, inShowcase, toggleShowcase } from '../social.js';
 import { card as cached, cacheCard, wantFor, items, unitValue, itemTotal, localHistory, serverHistory } from '../store.js';
 import { pokemonByIds } from '../api/pokemon.js';
 import { mtgCollection } from '../api/mtg.js';
@@ -88,6 +89,7 @@ function draw() {
           <button class="btn primary" id="d-add">+ Add${mine.length ? ' another' : ' to collection'}</button>
           <button class="btn ${want ? 'on-want' : ''}" id="d-want" aria-pressed="${!!want}">${want ? '♥ Wanted' : '♡ Want'}</button>
           ${buy ? `<a class="btn" target="_blank" rel="noopener" href="${esc(buy.url)}">Buy ↗</a>` : ''}
+          ${mine.length && myProfile() ? `<button class="btn ${inShowcase(c.key) ? 'on-show' : ''}" id="d-show" aria-pressed="${inShowcase(c.key)}">${inShowcase(c.key) ? '★ Showcased' : '☆ Showcase'}</button>` : ''}
         </div>
         ${want?.target != null ? `<p class="small muted" style="margin:0">You'll get an alert at ${money(want.target)} or less.</p>` : ''}
 
@@ -113,6 +115,16 @@ function draw() {
   tilt(root.querySelector('#d-art'));
   root.querySelector('#d-add').onclick = () => openAddSheet(c, { defaults: { finish } });
   root.querySelector('#d-want').onclick = () => openWantSheet(c);
+  root.querySelector('#d-show')?.addEventListener('click', async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try {
+      const on = await toggleShowcase(c.key);
+      b.classList.toggle('on-show', on); b.setAttribute('aria-pressed', String(on));
+      b.textContent = on ? '★ Showcased' : '☆ Showcase';
+      toast(on ? 'Pinned to your showcase. Friends see it at the top of your page.' : 'Removed from your showcase');
+    } catch (err) { toast(err.message); }
+    b.disabled = false;
+  });
   root.querySelector('#d-what').onclick = () => modal(`<h3>Market price <button class="btn sm" data-close>Got it</button></h3>
     <p>What this card has recently sold for on TCGplayer, the biggest US card marketplace. It's updated every day and is for an ungraded copy in near-mint condition. For your played copies (LP, MP, HP, DMG) Toploader estimates the value with the usual discounts: 85%, 70%, 50% and 35% of near mint.</p>
     <p class="small muted">Played cards usually sell for less, and graded slabs for more. You can set your own value for any copy.</p>`);

@@ -2,6 +2,7 @@
 // Deliberately no collection value here: Toploader is about collecting, not the portfolio.
 import { gameOn, activeGame } from '../config.js';
 import { countTo } from '../motion.js';
+import { myProfile, friendFeed } from '../social.js';
 import { deckBox } from '../boxview.js';
 import { swipeRow, swipeToDelete } from '../swipe.js';
 import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast } from '../ui.js';
@@ -74,6 +75,7 @@ function draw() {
       </section>
       <div class="home-cols"><div>
         ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list h-decks">${myDecks.join('')}</div>` : ''}
+        <div id="h-friends"></div>
         <div id="h-pop"></div>
         <div id="h-meta"></div>
       </div><div>
@@ -84,7 +86,7 @@ function draw() {
     root.querySelector('#h-add').onclick = () => openSearch();
     root.querySelector('#h-import').onclick = async () => (await import('./import.js')).openImport();
     booted = true;
-    drawPopular(); drawNews();
+    drawPopular(); drawNews(); drawFriends();
     return;
   }
 
@@ -154,6 +156,7 @@ function draw() {
       ${recent.length ? `<h2>Latest pulls <a class="small" href="#/collection">See all</a></h2><div id="h-box"></div>` : ''}
     </div><div>
       ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list h-decks">${myDecks.join('')}</div>` : ''}
+      <div id="h-friends"></div>
       <div id="h-news"></div>
       <div id="h-pop"></div>
       <div id="h-meta"></div>
@@ -175,7 +178,19 @@ function draw() {
   const shownNum = valueSide ? value : scopedCount;
   countTo(root.querySelector('#h-big'), shownNum, valueSide ? v => money(v) : v => Math.round(v).toLocaleString(), { from: lastShownMode === activeGame() ? lastShown ?? 0 : 0, ms: valueSide ? 900 : 700 });
   lastShown = shownNum; lastShownMode = activeGame(); booted = true;
-  drawNews(); drawPopular();
+  drawNews(); drawPopular(); drawFriends();
+}
+
+// What friends pulled lately (only when signed in with a profile).
+async function drawFriends() {
+  const box = root.querySelector('#h-friends');
+  if (!box || !myProfile()) return;
+  try {
+    const feed = (await friendFeed(40)).filter(i => i.game === activeGame()).slice(0, 16);
+    if (!box.isConnected || !feed.length) return;
+    const { feedTile } = await import('./friends.js');
+    box.innerHTML = `<h2>Friends' pulls <a class="small" href="#/friends">Friends</a></h2><div class="hrow fr-feed row-feed">${feed.map(feedTile).join('')}</div>`;
+  } catch { /* optional */ }
 }
 
 // Things worth doing next: price targets hit, decks close to done, sets close to done.

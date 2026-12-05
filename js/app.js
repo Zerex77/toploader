@@ -4,6 +4,7 @@ import { on, initSync, sync, state, init, save } from './store.js';
 import { needsRefresh, refreshPrices } from './api/cards.js';
 import { onAuthChange, supaEnabled } from './supa.js';
 import { startSync } from './store.js';
+import { checkRequests, updateBadge, loadMe } from './social.js';
 import { openAccount } from './views/account.js';
 import { NATIVE, activeGame, setActiveGame, gameName } from './config.js';
 import { riseIn } from './motion.js';
@@ -53,6 +54,8 @@ const routes = {
   sets: () => import('./views/sets.js'),
   set: () => import('./views/set.js'),
   shared: () => import('./views/shared.js'),
+  friends: () => import('./views/friends.js'),
+  friend: () => import('./views/friend.js'),
 };
 
 let current = null; // {name, mod}
@@ -173,10 +176,17 @@ async function boot() {
   window.toploader = { state, save }; // handy for debugging from the console
   window.addEventListener('hashchange', route);
   $('#account-btn').addEventListener('click', openAccount);
+  $('#friends-btn').addEventListener('click', () => { location.hash = '#/friends'; });
   updateSyncDot();
+  updateBadge();
   await route();
   initSync().then(updateSyncDot);
-  onAuthChange(user => { if ((user?.id || null) !== (sync.user?.id || null)) startSync(user).then(updateSyncDot); });
+  onAuthChange(user => {
+    if (!user && state.settings.profile) { state.settings.profile = null; state.settings.friendReqs = 0; save(); updateBadge(); }
+    if ((user?.id || null) !== (sync.user?.id || null)) startSync(user).then(updateSyncDot).then(() => user && loadMe().then(checkRequests).catch(() => {}));
+  });
+  checkRequests();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkRequests(); });
   if (needsRefresh() && Object.keys(state.records).length) {
     refreshPrices().then(n => n && toast(`Prices updated for ${n} cards`)).catch(() => {});
   }
