@@ -98,10 +98,13 @@ jobs:
           xcodebuild $SRC -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -archivePath $RUNNER_TEMP/App.xcarchive archive \
             DEVELOPMENT_TEAM=$TEAM CODE_SIGN_STYLE=Automatic TARGETED_DEVICE_FAMILY=1 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             MARKETING_VERSION=${{ inputs.version }} CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             -allowProvisioningUpdates \
             -authenticationKeyPath $RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8 \
             -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID | tail -n 200
+          # Archived unsigned on purpose: the export step below signs it for App Store
+          # distribution with a cloud-managed certificate, which needs no registered devices.
           test -d $RUNNER_TEMP/App.xcarchive
 
       - name: Upload to TestFlight
