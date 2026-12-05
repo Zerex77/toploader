@@ -21,6 +21,7 @@ const routes = {
   wishlist: () => import('./views/wishlist.js'),
   sets: () => import('./views/sets.js'),
   set: () => import('./views/set.js'),
+  shared: () => import('./views/shared.js'),
 };
 
 let current = null; // {name, mod}
@@ -47,7 +48,7 @@ async function route() {
   // Sheets belong to the screen that opened them.
   $('#modal-root').replaceChildren();
   document.body.classList.remove('sheet-open');
-  const tab = { card: 'collection', deck: 'decks', wishlist: 'collection', sets: 'collection', set: 'collection' }[name] || name;
+  const tab = { card: 'collection', deck: 'decks', shared: 'decks', wishlist: 'collection', sets: 'collection', set: 'collection' }[name] || name;
   $$('.tabbar a').forEach(a => {
     const on = a.dataset.tab === tab;
     a.classList.toggle('active', on);

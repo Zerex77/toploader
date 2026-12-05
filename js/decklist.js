@@ -18,7 +18,7 @@ export function parseDecklist(text, game = 'mtg') {
     const sec = line.match(SECTION);
     if (sec) {
       const s = sec[1].toLowerCase();
-      board = s.startsWith('commander') ? 'commander' : /side|maybe|consider|token/.test(s) ? 'side' : 'main';
+      board = s.startsWith('commander') ? 'commander' : /maybe|consider/.test(s) ? 'maybe' : /side|token/.test(s) ? 'side' : 'main';
       continue;
     }
     line = line.replace(/\s+\*[A-Z]+\*$/, '').replace(/\s+\[[^\]]*\]$/, '').replace(/\s+#\S+$/g, '');
@@ -40,7 +40,7 @@ export function parseDecklist(text, game = 'mtg') {
   return [...merged.values()];
 }
 
-const norm = s => s.toLowerCase().split(' // ')[0].replace(/[’']/g, "'").trim();
+export const norm = s => s.toLowerCase().split(' // ')[0].replace(/[’']/g, "'").trim();
 const BASICS = /^(snow-covered )?(plains|island|swamp|mountain|forest|wastes)$|^basic .* energy$|^(grass|fire|water|lightning|psychic|fighting|darkness|metal|fairy) energy$/i;
 export const isBasic = name => BASICS.test(name.trim());
 
@@ -57,7 +57,7 @@ export function ownedIndex(game) {
 
 export function coverage(deck) {
   const own = ownedIndex(deck.game);
-  const lines = deck.cards.filter(c => c.board !== 'side').map(c => {
+  const lines = deck.cards.filter(c => c.board !== 'side' && c.board !== 'maybe').map(c => {
     const have = isBasic(c.name) ? c.qty : Math.min(c.qty, own.get(norm(c.name)) || 0);
     const info = deck.priced?.[norm(c.name)] || null;
     const unit = info?.price ?? null;
@@ -112,7 +112,7 @@ export async function priceDeck(deck, onProgress) {
 }
 
 // What a deck analysis needs to know about an MTG card.
-function mtgInfo(card) {
+export function mtgInfo(card) {
   const price = Math.min(...card.variants.map(v => v.market).filter(v => v != null));
   return {
     name: card.name, price: isFinite(price) ? price : null, image: card.image, key: card.key, buy: card.buy?.[0]?.url,
@@ -144,4 +144,11 @@ export function tcgplayerMassEntry(lines, game) {
 
 export function toText(lines) {
   return lines.map(l => `${l.missing ?? l.qty} ${l.name}`).join('\n');
+}
+
+// The whole deck as plain text with sections (for sharing and exports).
+export function deckText(d) {
+  const part = (title, list) => list.length ? `${title}\n${list.map(c => `${c.qty} ${c.name}`).join('\n')}\n` : '';
+  const by = b => d.cards.filter(c => c.board === b);
+  return [part('Commander', by('commander')), part('Deck', d.cards.filter(c => !['commander', 'maybe', 'side'].includes(c.board))), part('Maybeboard', by('maybe'))].filter(Boolean).join('\n');
 }

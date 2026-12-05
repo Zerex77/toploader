@@ -24,6 +24,16 @@ async function post(path, body) {
   return res.json();
 }
 
+// Cards for a deck: one printing each, most played first, optionally inside a commander's colors.
+export async function searchForDeck(text, { identity = null } = {}) {
+  const q = text.trim().replace(/"/g, '');
+  if (q.length < 2) return [];
+  const looksLikeSyntax = /[:<>=]/.test(q);
+  const ci = identity ? ` id<=${identity.length ? identity.join('').toLowerCase() : 'c'}` : '';
+  const data = await get(`/cards/search?q=${encodeURIComponent((looksLikeSyntax ? q : q) + ci + ' game:paper')}&order=edhrec&unique=cards`);
+  return (data?.data || []).slice(0, 40).map(normMtg);
+}
+
 // Commanders matching a name, most popular first (Scryfall's EDHREC ranking).
 export async function searchCommanders(text) {
   const q = text.trim().replace(/"/g, '');

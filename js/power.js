@@ -3,7 +3,7 @@ import { isBasic } from './decklist.js';
 import { CONFIG } from './config.js';
 
 const norm = s => s.toLowerCase().split(' // ')[0].replace(/[’']/g, "'").trim();
-const main = d => d.cards.filter(c => c.board !== 'side');
+const main = d => d.cards.filter(c => c.board !== 'side' && c.board !== 'maybe');
 export const deckHash = d => main(d).map(c => `${c.qty}${c.board[0]}${norm(c.name)}`).sort().join('|');
 
 /* ---------- Commander Spellbook (via our feeds server) ---------- */

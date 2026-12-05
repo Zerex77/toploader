@@ -4,6 +4,7 @@
 //   GET /news                         merged Pokémon + MTG news from RSS feeds
 //   GET /edhrec/commanders?period=    top commanders (week|month|year) from EDHREC
 //   GET /edhrec/average/:slug         EDHREC average deck for a commander
+//   GET /edhrec/recs/:slug            EDHREC card suggestions for a commander (by category, with play rate and synergy)
 //   GET /import?url=                  import a Moxfield or Archidekt deck link
 //   GET /pokemon/meta                 current Pokémon TCG meta decks (Limitless)
 //   POST /bracket                    Commander bracket data via Commander Spellbook (Game Changers, combos…)
@@ -86,10 +87,11 @@ const UA = 'Toploader/1.0 (personal card collection app)';
 
 async function route(url, env, req) {
   const p = url.pathname.replace(/^.*\/toploader-feeds/, '').replace(/\/+$/, '');
-  if (p === '' || p === '/') return json({ ok: true, routes: ['/news', '/edhrec/commanders', '/edhrec/average/:slug', '/import?url=', '/pokemon/meta'] });
+  if (p === '' || p === '/') return json({ ok: true, routes: ['/news', '/edhrec/commanders', '/edhrec/average/:slug', '/edhrec/recs/:slug', '/import?url=', '/pokemon/meta'] });
   if (p === '/news') return json(await news());
   if (p === '/edhrec/commanders') return json(await topCommanders(url.searchParams.get('period') || 'week'));
   if (p.startsWith('/edhrec/average/')) return json(await averageDeck(decodeURIComponent(p.split('/').pop())));
+  if (p.startsWith('/edhrec/recs/')) return json(await commanderRecs(decodeURIComponent(p.split('/').pop())));
   if (p === '/import') return json(await importDeck(url.searchParams.get('url') || ''));
   if (p === '/pokemon/meta') return json(await pokemonMeta());
   if (p === '/snapshot') return json(await snapshotPrices(env));
@@ -188,6 +190,28 @@ async function averageDeck(slug) {
   }
   if (!cards.length) throw new Error('No average deck found');
   return { commander, cards };
+}
+
+// Suggestions for a commander: EDHREC's lists (High Synergy, Top Cards, Creatures, …) with how often
+// each card is played (share of decks) and its synergy with this commander.
+async function commanderRecs(slug) {
+  if (!/^[a-z0-9-]+$/.test(slug)) throw new Error('Bad commander');
+  const data = await edhrecJson(`commanders/${slug}`);
+  const lists = data?.container?.json_dict?.cardlists || [];
+  const out = [];
+  const seen = new Set();
+  for (const l of lists) {
+    const cat = String(l.header || l.tag || 'Cards').replace(/\s*\(\d+\)\s*$/, '');
+    if (/^new cards$/i.test(cat)) continue;
+    for (const v of (l.cardviews || []).slice(0, 20)) {
+      if (!v?.name || seen.has(v.name)) continue;
+      seen.add(v.name);
+      const pct = v.potential_decks ? (v.num_decks || v.inclusion || 0) / v.potential_decks : 0;
+      out.push({ name: v.name, cat, pct: Math.round(pct * 1000) / 1000, syn: Math.round((v.synergy || 0) * 1000) / 1000 });
+    }
+  }
+  if (!out.length) throw new Error('No suggestions for this commander');
+  return out.slice(0, 220);
 }
 
 /* ---------------- deck imports ---------------- */

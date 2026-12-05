@@ -19,6 +19,7 @@ async function call(path, { ttl = 10 * 60e3 } = {}) {
 
 export const getNews = () => call('/news');
 export const getHotCommanders = (period = 'week') => call(`/edhrec/commanders?period=${period}`);
+export const getCommanderRecs = slug => call(`/edhrec/recs/${encodeURIComponent(slug)}`, { ttl: 60 * 60e3 });
 export const getAverageDeck = slug => call(`/edhrec/average/${encodeURIComponent(slug)}`, { ttl: 60 * 60e3 });
 export const importDeckUrl = url => call(`/import?url=${encodeURIComponent(url)}`, { ttl: 0 });
 export const getPokemonMeta = () => call('/pokemon/meta', { ttl: 60 * 60e3 });

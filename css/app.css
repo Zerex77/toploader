@@ -936,3 +936,25 @@ h2 small, .label, .eyebrow, .nx .k, .news-item .src, .lcd-k, .h-value .label, .d
 .art-thumb { width: 58px; height: 42px; object-fit: cover; border-radius: 8px; flex: none; }
 .pip { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 3px; vertical-align: -1px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); }
 .pip-w { background: #F2E6C2; } .pip-u { background: #3F7CC0; } .pip-b { background: #4D4456; } .pip-r { background: #D2553A; } .pip-g { background: #3F8C5A; } .pip-c { background: #9E988E; }
+
+/* ===== Deck builder ===== */
+.builder-sheet { max-height: 92dvh; }
+.b-out { min-height: 200px; }
+.b-cat { font-family: var(--f-mono); font-size: 10.5px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); margin: 16px 2px 6px; }
+.b-row { gap: 10px; }
+.b-row .thumb { width: 40px; height: 56px; object-fit: cover; border-radius: 4px; flex: none; }
+.b-row .ph-thumb { display: block; background: var(--panel-2); }
+.b-row .s .own { color: var(--up); font-weight: 600; }
+.b-row .s .syn { color: var(--gold); font-weight: 600; }
+.b-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+.b-acts .btn { min-width: 44px; min-height: 36px; padding: 0 10px; }
+.b-maybe.on { background: var(--gold); color: #101820; box-shadow: 0 2px 0 var(--gold-edge, #8A6716); }
+.maybe-group { opacity: .92; }
+.maybe-group .deck-line .btn { min-height: 32px; padding: 0 10px; }
+
+/* ===== Sample hand ===== */
+.hand { position: relative; height: 220px; overflow: visible; margin-top: 10px; }
+.hcard { position: absolute; left: 50%; bottom: 10px; width: var(--cw, 110px); aspect-ratio: 63 / 88; margin-left: calc(var(--cw, 110px) / -2); border-radius: 7px; overflow: hidden; background: #F2EFE9; transform-origin: 50% 120%; transform: translateX(var(--x)) translateY(var(--y)) rotate(var(--r)); box-shadow: 0 6px 16px rgba(0, 0, 0, .35); transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
+.hcard img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hcard .ph { position: absolute; inset: 0; display: flex; align-items: flex-start; padding: 10px; background: linear-gradient(160deg, #1E2B35, #0E161D); color: #E9EEF0; font-size: 12px; }
+.hcard:hover, .hcard:active { transform: translateX(var(--x)) translateY(calc(var(--y) - 26px)) rotate(var(--r)) scale(1.08); z-index: 50 !important; }
