@@ -4,6 +4,7 @@
 //   kind 'deck' → a saved deck
 //   kind 'snap' → a daily portfolio value snapshot (id = snap-YYYY-MM-DD)
 // Records sync to the `toploader_records` table. Card data/prices are a local cache.
+import { gameOn } from './config.js';
 import { getClient, getUser } from './supa.js';
 import { uid, today } from './ui.js';
 
@@ -134,10 +135,12 @@ export function deleteRecord(id) {
 
 /* ---------- collection helpers ---------- */
 
-export const items = () => records('item').map(r => r.data);
-export const decks = () => records('deck').map(r => r.data);
+// Only games the app currently shows (hidden games' records stay saved and synced).
+const shown = d => gameOn(d.game || 'mtg');
+export const items = () => records('item').map(r => r.data).filter(shown);
+export const decks = () => records('deck').map(r => r.data).filter(shown);
 export const isOwned = key => items().some(i => i.key === key);
-export const wants = () => records('want').map(r => r.data);
+export const wants = () => records('want').map(r => r.data).filter(shown);
 export const wantFor = key => wants().find(w => w.key === key) || null;
 export const isWanted = key => !!wantFor(key);
 

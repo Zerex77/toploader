@@ -5,10 +5,12 @@ import { needsRefresh, refreshPrices } from './api/cards.js';
 import { onAuthChange, supaEnabled } from './supa.js';
 import { startSync } from './store.js';
 import { openAccount } from './views/account.js';
-import { NATIVE } from './config.js';
+import { NATIVE, SINGLE_GAME } from './config.js';
 import { riseIn } from './motion.js';
 
 if (NATIVE) document.documentElement.classList.add('native');
+// One game on: hide the game pickers everywhere.
+if (SINGLE_GAME) document.documentElement.classList.add('single-game');
 
 const routes = {
   home: () => import('./views/home.js'),
@@ -135,6 +137,8 @@ function updateSyncDot() {
 
 async function boot() {
   await init();
+  // A game picked before it was turned off would show an empty app: go back to showing everything.
+  if (SINGLE_GAME) for (const k of ['game', 'homeGame', 'scanGame']) if (state.settings[k] && state.settings[k] !== 'all' && state.settings[k] !== SINGLE_GAME) state.settings[k] = k === 'scanGame' ? SINGLE_GAME : 'all';
   let savedTheme = null; try { savedTheme = localStorage.getItem('toploader:theme'); } catch {}
   applyTheme(state.settings.theme || savedTheme || 'system');
   netBanner();

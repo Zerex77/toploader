@@ -2,6 +2,7 @@
 import { items, records, putRecord, deleteRecord, state, save, addWant, batch } from './store.js';
 import { pokemonSetList, pokemonSetCards } from './api/pokemon.js';
 import { mtgSets, mtgSetCards } from './api/mtg.js';
+import { gameOn } from './config.js';
 
 export const setKey = (game, id) => `${game}:${String(id).toLowerCase()}`;
 
@@ -20,7 +21,7 @@ export async function setDirectory(game) {
   return mtgList;
 }
 
-export const tracked = () => records('set').map(r => r.data);
+export const tracked = () => records('set').map(r => r.data).filter(t => gameOn(t.game));
 export const isTracked = (game, id) => tracked().some(t => t.key === setKey(game, id));
 export function toggleTrack(game, info) {
   const k = setKey(game, info.id);

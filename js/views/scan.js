@@ -4,6 +4,7 @@
 //            duplicates stack, unsure reads are flagged; review and add them all at the end.
 // Set lock (bulk): when the pile is from one set, only the card number is read and matched
 // against that set's list on the phone — the fastest and most reliable way to scan bulk.
+import { SINGLE_GAME } from '../config.js';
 import { flash } from '../motion.js';
 import { esc, money, toast, modal, confirmBox, debounce, searchIcon } from '../ui.js';
 import { cropFromFile, recognize, recognizeInSet, getOcr, frameSample, frameDiff, cropCard, viewRegion, findCard, extractCard, MIN_CARD_SCORE } from '../scanner.js';
@@ -25,7 +26,7 @@ const session = () => (state.scanSession ||= { items: [], lock: null, finishMode
 
 export async function render(el) {
   root = el;
-  game = state.settings.scanGame || 'pokemon';
+  game = SINGLE_GAME || state.settings.scanGame || 'pokemon';
   document.body.classList.add('scanning');
   root.innerHTML = `
     <div class="scan-wrap">

@@ -1,4 +1,5 @@
 // Game-agnostic card access + price refresh for the whole collection.
+import { gameOn } from '../config.js';
 import { searchPokemon, pokemonByIds, POKE_FINISH_LABEL } from './pokemon.js';
 import { searchMtg, mtgCollection, MTG_FINISH_LABEL } from './mtg.js';
 import { state, items, wants, priceAlerts, card as cachedCard, cacheCard, save, emit, snapshotPortfolio, shareTodayPrices, putRecord } from '../store.js';
@@ -6,8 +7,8 @@ import { CONFIG } from '../config.js';
 
 export async function searchCards(text, game = 'all') {
   const tasks = [];
-  if (game !== 'mtg') tasks.push(searchPokemon(text).catch(e => { console.warn(e); return []; }));
-  if (game !== 'pokemon') tasks.push(searchMtg(text).catch(e => { console.warn(e); return []; }));
+  if (game !== 'mtg' && gameOn('pokemon')) tasks.push(searchPokemon(text).catch(e => { console.warn(e); return []; }));
+  if (game !== 'pokemon' && gameOn('mtg')) tasks.push(searchMtg(text).catch(e => { console.warn(e); return []; }));
   const results = (await Promise.all(tasks)).flat();
   // Exact-name matches first, then newest printings.
   const t = text.trim().toLowerCase();

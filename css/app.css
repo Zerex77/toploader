@@ -958,3 +958,6 @@ h2 small, .label, .eyebrow, .nx .k, .news-item .src, .lcd-k, .h-value .label, .d
 .hcard img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .hcard .ph { position: absolute; inset: 0; display: flex; align-items: flex-start; padding: 10px; background: linear-gradient(160deg, #1E2B35, #0E161D); color: #E9EEF0; font-size: 12px; }
 .hcard:hover, .hcard:active { transform: translateX(var(--x)) translateY(calc(var(--y) - 26px)) rotate(var(--r)) scale(1.08); z-index: 50 !important; }
+/* Only one game turned on: no game pickers anywhere */
+.single-game #h-game, .single-game #c-game, .single-game #s-game, .single-game #w-game, .single-game #sc-game,
+.single-game #p-game, .single-game #im-game, .single-game #n-game, .single-game #n-src { display: none !important; }

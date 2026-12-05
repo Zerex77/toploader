@@ -1,4 +1,5 @@
 // Decks hub: my decks, new/import, popular Commander decks, Pokémon meta decks.
+import { gameOn } from '../config.js';
 import { analyzeMtg, deckHash } from '../power.js';
 import { esc, money, modal, toast, errorState, searchIcon, debounce } from '../ui.js';
 import { searchCommanders, edhrecSlug } from '../api/mtg.js';
@@ -14,13 +15,12 @@ export function render(el) {
   root = el;
   root.innerHTML = `
     <div class="row"><h1>Decks</h1><span class="spacer"></span><button class="btn primary" id="d-new">+ New deck</button></div>
-    <div class="search" style="margin-top:12px">${searchIcon}<input class="input" type="search" id="d-q" placeholder="Find a deck: search a commander or Pokémon" aria-label="Find a deck to add" enterkeyhint="search" autocomplete="off"></div>
+    <div class="search" style="margin-top:12px">${searchIcon}<input class="input" type="search" id="d-q" placeholder="${gameOn('pokemon') ? 'Find a deck: search a commander or Pokémon' : 'Find a deck: search any commander'}" aria-label="Find a deck to add" enterkeyhint="search" autocomplete="off"></div>
     <div id="d-results" aria-live="polite"></div>
     <div id="d-mine"></div>
     <h2>Popular Commander decks <span class="seg" id="d-period"><button data-p="week" class="on">Week</button><button data-p="month">Month</button><button data-p="year">Year</button></span></h2>
     <div id="d-hot"></div>
-    <h2>Pokémon meta decks</h2>
-    <div id="d-pmeta"></div>`;
+    ${gameOn('pokemon') ? '<h2>Pokémon meta decks</h2><div id="d-pmeta"></div>' : ''}`;
   root.querySelector('#d-new').onclick = openNewDeck;
   root.querySelector('#d-period').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -29,7 +29,7 @@ export function render(el) {
     drawHot();
   };
   root.querySelector('#d-q').addEventListener('input', debounce(e => findDecks(e.target.value), 300));
-  drawMine(); drawHot(); drawPokeMeta();
+  drawMine(); drawHot(); if (gameOn('pokemon')) drawPokeMeta();
 }
 
 // Search for decks to add: Commanders (opens their average deck as a preview) and Pokémon meta decks.
@@ -42,13 +42,13 @@ async function findDecks(text) {
   out.innerHTML = '<div class="skeleton" style="height:64px;margin-top:10px"></div>';
   const [cmd, meta] = await Promise.all([
     searchCommanders(q).catch(() => null),
-    workerEnabled() ? getPokemonMeta().catch(() => []) : [],
+    workerEnabled() && gameOn('pokemon') ? getPokemonMeta().catch(() => []) : [],
   ]);
   if (seq !== findSeq || !root.isConnected) return;
   const words = q.toLowerCase().split(/\s+/);
   const poke = (meta || []).filter(d => words.every(w => d.name.toLowerCase().includes(w))).slice(0, 6);
   if (cmd === null && !poke.length) { out.innerHTML = '<p class="small muted" style="margin:10px 2px">Search isn\'t reachable right now. Try again in a moment.</p>'; return; }
-  if (!(cmd || []).length && !poke.length) { out.innerHTML = `<p class="small muted" style="margin:10px 2px">No commanders or Pokémon decks match “${esc(q)}”.</p>`; return; }
+  if (!(cmd || []).length && !poke.length) { out.innerHTML = `<p class="small muted" style="margin:10px 2px">No ${gameOn('pokemon') ? 'commanders or Pokémon decks' : 'commanders'} match “${esc(q)}”.</p>`; return; }
   const pip = c => `<span class="pip pip-${c.toLowerCase()}" aria-hidden="true"></span>`;
   out.innerHTML = `<div class="list find">${(cmd || []).map(c => `<button class="li" data-cmd="${esc(c.name)}" data-img="${esc(c.image)}">
       ${c.art ? `<img class="art-thumb" src="${esc(c.art)}" alt="" loading="lazy">` : ''}
@@ -154,7 +154,7 @@ function openNewDeck() {
     <div class="seg" id="n-game" style="margin-bottom:8px"><button data-g="mtg" class="on">MTG</button><button data-g="pokemon">Pokémon</button></div>
     <label class="field"><span>Deck name</span><input class="input" id="n-name" placeholder="e.g. Krenko Goblins"></label>
     <label class="field"><span>Moxfield or Archidekt link</span><input class="input" id="n-url" placeholder="https://www.moxfield.com/decks/…"></label>
-    <label class="field"><span>Or paste a list</span><textarea class="input" id="n-list" placeholder="1 Krenko, Mob Boss\n1 Sol Ring\n...\n\nPokémon Live exports work too:\n4 Charizard ex OBF 125"></textarea></label>
+    <label class="field"><span>Or paste a list</span><textarea class="input" id="n-list" placeholder="1 Krenko, Mob Boss\n1 Sol Ring\n...${gameOn('pokemon') ? '\n\nPokémon Live exports work too:\n4 Charizard ex OBF 125' : ''}"></textarea></label>
     <button class="btn primary block" id="n-go">Create deck</button>`);
   let game = 'mtg';
   m.el.querySelector('#n-game').onclick = e => {

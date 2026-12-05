@@ -1,5 +1,6 @@
 // Home: greeting, what's in your box, quick actions, what to do next, latest pulls, decks, news.
 // Deliberately no collection value here: Toploader is about collecting, not the portfolio.
+import { gameOn } from '../config.js';
 import { countTo } from '../motion.js';
 import { deckBox } from '../boxview.js';
 import { swipeRow, swipeToDelete } from '../swipe.js';
@@ -210,7 +211,7 @@ async function drawPopular() {
       (await import('./decks.js')).openAverageDeck(t.dataset.slug, t.dataset.name, t.dataset.img);
     };
   }).catch(() => {});
-  if (meta && empty) getPokemonMeta().then(list => {
+  if (meta && empty && gameOn('pokemon')) getPokemonMeta().then(list => {
     if (!meta.isConnected || !list.length) return;
     meta.innerHTML = `<h2>Top Pokémon decks <a class="small" href="#/decks">More</a></h2><div class="list">${list.slice(0, 5).map(d => `<a class="li" target="_blank" rel="noopener" href="${esc(d.url)}">
       <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${esc(d.share || '')}</div></div><div class="v small">Lists ↗</div></a>`).join('')}</div>`;

@@ -1,4 +1,5 @@
 // Import sheet: bring a collection over from another app's export (or a pasted list).
+import { SINGLE_GAME } from '../config.js';
 import { esc, money, modal, toast } from '../ui.js';
 import { readFile, resolveRows, commit, finishFor } from '../importer.js';
 import { priceFor } from '../store.js';
@@ -52,7 +53,7 @@ function step2(body, m, parsed) {
       <input class="input" id="im-binder" placeholder="${folders.length ? `Keep their folders (${esc(folders.slice(0, 3).join(', '))}${folders.length > 3 ? '…' : ''})` : 'No binder'}"></label>
     <button class="btn primary block" id="im-go" style="margin-top:6px">Find cards</button>
     <button class="btn block" id="im-back" style="margin-top:6px">Back</button>`;
-  let game = 'pokemon';
+  let game = SINGLE_GAME || 'pokemon';
   body.querySelector('#im-game')?.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     game = b.dataset.g;

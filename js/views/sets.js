@@ -1,4 +1,5 @@
 // Sets you collect, with completion bars.
+import { SINGLE_GAME, GAMES } from '../config.js';
 import { esc, modal, debounce, searchIcon } from '../ui.js';
 import { binderNav } from './binder-nav.js';
 import { ownedBySet, tracked, setDirectory, setKey, itemSetId } from '../sets.js';
@@ -9,7 +10,7 @@ let root, dirs = {};
 export function render(el) {
   root = el;
   draw();
-  Promise.all(['pokemon', 'mtg'].map(g => setDirectory(g).then(d => { dirs[g] = d; }).catch(() => {}))).then(() => root.isConnected && draw());
+  Promise.all(GAMES.map(g => setDirectory(g).then(d => { dirs[g] = d; }).catch(() => {}))).then(() => root.isConnected && draw());
 }
 export function refresh() { if (root?.isConnected) draw(); }
 
@@ -43,9 +44,9 @@ function draw() {
 }
 
 function pickSet() {
-  let game = 'pokemon';
+  let game = SINGLE_GAME || 'pokemon';
   const m = modal(`<h3>Track a set <button class="btn sm" data-close>Close</button></h3>
-    <div class="seg" id="p-game" style="margin-bottom:10px"><button data-g="pokemon" class="on">Pokémon</button><button data-g="mtg">MTG</button></div>
+    <div class="seg" id="p-game" style="margin-bottom:10px"><button data-g="pokemon" class="${game === 'pokemon' ? 'on' : ''}">Pokémon</button><button data-g="mtg" class="${game === 'mtg' ? 'on' : ''}">MTG</button></div>
     <div class="search">${searchIcon}<input class="input" id="p-q" placeholder="Set name"></div>
     <div class="list" id="p-out" style="margin-top:8px"></div>`);
   const out = m.el.querySelector('#p-out'), q = m.el.querySelector('#p-q');

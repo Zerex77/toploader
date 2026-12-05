@@ -1,9 +1,16 @@
 // Toploader configuration.
 // Fill these in after following README.md. Every value is safe to ship in a public site:
 // the Supabase anon key is meant to be public (row-level security protects the data).
-export const APP_VERSION = '3.5';
+export const APP_VERSION = '3.6';
 
 // True inside the iOS app (Capacitor injects window.Capacitor).
+// Which games the app shows. Pokémon is turned off for now: its cards, decks and wishlist stay
+// saved and synced in the background, and come back by adding 'pokemon' here.
+const gamesOverride = (() => { try { return JSON.parse(localStorage.getItem('toploader:games') || 'null'); } catch { return null; } })();
+export const GAMES = Array.isArray(gamesOverride) && gamesOverride.length ? gamesOverride : ['mtg'];
+export const gameOn = g => GAMES.includes(g);
+export const SINGLE_GAME = GAMES.length === 1 ? GAMES[0] : null;
+
 export const NATIVE = !!(typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.());
 // Public web address, used for links that leave the app (email confirmations, password resets).
 export const WEB_URL = 'https://zerex77.github.io/toploader/';

@@ -1,4 +1,5 @@
 // News & releases: upcoming/recent sets for both games, plus a merged news feed.
+import { gameOn } from '../config.js';
 import { esc, timeAgo, errorState } from '../ui.js';
 import { mtgSets } from '../api/mtg.js';
 import { pokemonSets } from '../api/pokemon.js';
@@ -26,7 +27,7 @@ export function render(el) {
 async function drawReleases() {
   const box = root.querySelector('#n-rel');
   const today = new Date().toISOString().slice(0, 10);
-  const [m, p] = await Promise.all([mtgSets().catch(() => []), pokemonSets().catch(() => [])]);
+  const [m, p] = await Promise.all([gameOn('mtg') ? mtgSets().catch(() => []) : [], gameOn('pokemon') ? pokemonSets().catch(() => []) : []]);
   const MAIN = /^(expansion|core|masters|draft_innovation|commander|funny)$/;
   const mtg = m.filter(s => MAIN.test(s.set_type) && !s.digital).map(s => ({ game: 'mtg', name: s.name, date: s.released_at, icon: s.icon_svg_uri, type: s.set_type.replace('_', ' '), url: `https://scryfall.com/sets/${s.code}` }));
   const poke = p.map(s => ({ game: 'pokemon', name: s.name, date: (s.releaseDate || '').replace(/\//g, '-'), icon: s.images?.symbol, type: s.series, url: `https://www.pokemon.com/us/pokemon-tcg` }));
@@ -48,14 +49,14 @@ async function drawFeed() {
   const box = root.querySelector('#n-feed');
   if (!workerEnabled()) {
     box.innerHTML = `<div class="notice">The news feed needs the feeds server (see README). Until then:
-      <a target="_blank" rel="noopener" href="https://www.pokebeach.com">PokeBeach</a> ·
+      ${gameOn('pokemon') ? '<a target="_blank" rel="noopener" href="https://www.pokebeach.com">PokeBeach</a> ·' : ''}
       <a target="_blank" rel="noopener" href="https://magic.wizards.com/en/news">Wizards news</a> ·
       <a target="_blank" rel="noopener" href="https://edhrec.com/articles">EDHREC</a> ·
       <a target="_blank" rel="noopener" href="https://www.mtggoldfish.com/articles">MTGGoldfish</a></div>`;
     return;
   }
   try {
-    const items = (await getNews()).filter(n => src === 'all' || n.game === src);
+    const items = (await getNews()).filter(n => gameOn(n.game) && (src === 'all' || n.game === src));
     box.innerHTML = items.length ? `<div class="list">${items.slice(0, 40).map(n => `<a class="news-item" target="_blank" rel="noopener" href="${esc(n.url)}">
       <div class="src">${esc(n.source)} · ${esc(timeAgo(n.date))}</div><div class="t">${esc(n.title)}</div>${n.summary ? `<div class="d">${esc(n.summary)}</div>` : ''}</a>`).join('')}</div>`
       : '<div class="empty"><b>No news right now</b></div>';
