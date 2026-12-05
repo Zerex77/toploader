@@ -67,7 +67,25 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
         run: |
           mkdir -p $RUNNER_TEMP/keys
-          printf '%s' "$ASC_KEY" > $RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8
+          # Rebuild a clean PEM whatever way the key was pasted (Windows line endings, missing
+          # BEGIN/END lines, spaces, one long line). Logs only its shape, never the key itself.
+          OUT=$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8 python3 - <<'PY'
+          import os, re, base64
+          raw = os.environ.get('ASC_KEY', '')
+          print('pasted:', len(raw), 'chars,', raw.count('\n') + 1, 'lines, BEGIN line:', 'BEGIN' in raw, ', END line:', 'END' in raw)
+          body = re.sub(r'-----(BEGIN|END)[^-]*-----', '', raw)
+          body = re.sub(r'[^A-Za-z0-9+/=]', '', body)
+          try:
+              der = base64.b64decode(body, validate=True)
+              print('key body decodes to', len(der), 'bytes (an Apple key is about 138)')
+          except Exception as e:
+              raise SystemExit('ASC_KEY is not a valid key: the pasted text is not base64 (' + type(e).__name__ + '). Paste the whole .p8 file again.')
+          lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+          open(os.environ['OUT'], 'w').write('-----BEGIN PRIVATE KEY-----\n' + '\n'.join(lines) + '\n-----END PRIVATE KEY-----\n')
+          PY
+          ASC_KEY_ID_CLEAN=$(printf '%s' "$ASC_KEY_ID" | tr -d '[:space:]')
+          [ "$ASC_KEY_ID_CLEAN" = "$ASC_KEY_ID" ] || echo "Note: ASC_KEY_ID had spaces or line breaks in it"
+          echo "key id length: ${#ASC_KEY_ID_CLEAN} (should be 10)"
 
       - name: Build
         env:
