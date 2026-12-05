@@ -1,14 +1,19 @@
 // Collection browser: filter by game/binder/text, sort, grid or list, totals, add & export.
 import { deckBox } from '../boxview.js';
 import { esc, money, searchIcon, debounce } from '../ui.js';
-import { items, unitValue, itemTotal, state, save, card } from '../store.js';
+import { items, unitValue, itemTotal, state, save, card, card as cachedCard } from '../store.js';
 import { openSearch, openAddMenu, binders } from './add.js';
 import { openImport } from './import.js';
 import { binderNav } from './binder-nav.js';
 import { tile } from './home.js';
 import { finishLabel } from '../api/cards.js';
 import { gameOn } from '../config.js';
-import { itemSetId, loadSetLite, cachedSetLite } from '../sets.js';
+import { itemSetId, loadSetLite, cachedSetLite, setDirectory } from '../sets.js';
+import { modal, toast } from '../ui.js';
+import { tilt } from '../motion.js';
+import { pokemonByIds } from '../api/pokemon.js';
+import { openAddSheet } from './add.js';
+import { openWantSheet } from './want.js';
 
 let root, q = '', binder = '';
 // Big binders render in chunks as you scroll; `shown` survives navigation so Back restores your place.
@@ -80,6 +85,8 @@ function draw() {
   const bs = binders();
   root.querySelector('#c-binders').innerHTML = bs.length ? bs.map(b => `<button class="chip ${b === binder ? 'on' : ''}" data-b="${esc(b)}">${esc(b)}</button>`).join('') : '';
   const out = root.querySelector('#c-out');
+  // Pokémon binder shows every set even before you own anything, so you can browse them.
+  if (view() === 'sets') return drawSets(out, list);
   if (!items().length) {
     out.innerHTML = `<div class="empty"><b>No cards yet</b>Scan, search, or import from another app.<div class="row" style="justify-content:center;margin-top:12px"><a class="btn primary" href="#/scan">Scan</a><button class="btn" id="c-import2">Import collection</button></div></div>`;
     out.querySelector('#c-import2').onclick = () => openImport();
@@ -128,9 +135,10 @@ function exportCsv() {
 }
 
 // ---------- Pokémon: your binder, set by set ----------
-// Each set you own cards from gets a section with every card in the set: yours in full color
-// (with how many and what they're worth), the ones you're missing grayed out.
-function drawSets(out, list) {
+// Every Pokémon set is here: the ones you own cards from first (open), then every other set
+// (closed until you open it). Inside a set, every card: yours in full color, missing ones grayed out.
+let dirCache = null;
+async function drawSets(out, list) {
   setIo?.disconnect();
   const t = q.trim().toLowerCase();
   const groups = new Map();
@@ -141,29 +149,70 @@ function drawSets(out, list) {
     g.items.push(i);
     if ((i.addedAt || '') > g.last) g.last = i.addedAt || '';
   }
-  const sets = [...groups.values()].sort((a, b) => b.last.localeCompare(a.last));
-  const closed = state.settings.closedSets || {};
-  out.innerHTML = sets.map(g => `<section class="setsec${closed[g.id] ? ' closed' : ''}" data-id="${esc(g.id)}">${setSection(g, t)}</section>`).join('');
-  // Fill in each set's full card list as it scrolls into view.
-  setIo = new IntersectionObserver(es => es.forEach(async e => {
-    if (!e.isIntersecting) return;
-    const sec = e.target; setIo.unobserve(sec);
-    const g = groups.get(sec.dataset.id);
-    if (!g || cachedSetLite('pokemon', g.id)) return;
-    sec.classList.add('loading');
-    await loadSetLite('pokemon', g.id).catch(() => null);
-    if (sec.isConnected) { sec.classList.remove('loading'); sec.innerHTML = setSection(g, t); }
-  }), { rootMargin: '600px 0px' });
-  out.querySelectorAll('.setsec').forEach(s => setIo.observe(s));
+  const mine = [...groups.values()].sort((a, b) => b.last.localeCompare(a.last));
+  if (!dirCache) {
+    out.innerHTML = (mine.length ? sectionsHtml(mine, t, true) : '') + '<div class="skeleton" style="height:60px;margin-top:8px"></div>';
+    dirCache = await setDirectory('pokemon').catch(() => []);
+    if (!out.isConnected) return;
+  }
+  const others = [...dirCache].reverse().filter(d => !groups.has(d.id))
+    .map(d => ({ id: d.id, name: d.name, items: [], dir: d }))
+    .filter(g => !t || g.name.toLowerCase().includes(t));
+  for (const g of mine) g.dir = dirCache.find(d => d.id === g.id);
+  const shownMine = t ? mine.filter(g => g.name.toLowerCase().includes(t) || g.items.some(i => i.name.toLowerCase().includes(t))) : mine;
+  out.innerHTML = (shownMine.length ? `<h2 class="sets-h">Your sets</h2>${sectionsHtml(shownMine, t, true)}` : '')
+    + (others.length ? `<h2 class="sets-h">All sets <small>${others.length}</small></h2>${sectionsHtml(others, t, false)}` : '');
+  const all = new Map([...shownMine, ...others].map(g => [g.id, g]));
+  const fill = async sec => {
+    const g = all.get(sec.dataset.id);
+    if (!g || sec.classList.contains('closed')) return;
+    if (!cachedSetLite('pokemon', g.id)) {
+      sec.classList.add('loading');
+      await loadSetLite('pokemon', g.id).catch(() => null);
+      sec.classList.remove('loading');
+    }
+    if (sec.isConnected) sec.innerHTML = setSection(g, t);
+  };
+  // Open sets fill in their card lists as they scroll into view.
+  setIo = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { setIo.unobserve(e.target); fill(e.target); } }), { rootMargin: '600px 0px' });
+  out.querySelectorAll('.setsec:not(.closed)').forEach(s => setIo.observe(s));
   out.onclick = e => {
+    const tileEl = e.target.closest('.btile');
+    if (tileEl) { e.preventDefault(); return previewCard(tileEl.dataset); }
     const h = e.target.closest('.setsec-h'); if (!h) return;
     const sec = h.closest('.setsec');
     sec.classList.toggle('closed');
-    const c = { ...(state.settings.closedSets || {}) };
-    if (sec.classList.contains('closed')) c[sec.dataset.id] = 1; else delete c[sec.dataset.id];
-    state.settings.closedSets = c; save();
-    h.setAttribute('aria-expanded', String(!sec.classList.contains('closed')));
+    const open = !sec.classList.contains('closed');
+    const o = { ...(state.settings.setOpen || {}) };
+    o[sec.dataset.id] = open;
+    state.settings.setOpen = o; save();
+    h.setAttribute('aria-expanded', String(open));
+    if (open) fill(sec);
   };
+}
+const isOpen = (id, owned) => { const o = state.settings.setOpen?.[id]; return o == null ? owned : o; };
+const sectionsHtml = (gs, t, owned) => gs.map(g => `<section class="setsec${isOpen(g.id, owned) ? '' : ' closed'}" data-id="${esc(g.id)}">${setSection(g, t)}</section>`).join('');
+
+// Tap a card in the binder: a full-color preview with what you own and quick actions.
+async function previewCard({ key, name, num, img, set }) {
+  const mine = items().filter(i => i.key === key);
+  const qty = mine.reduce((s, i) => s + (i.qty || 1), 0);
+  const value = mine.reduce((s, i) => s + (itemTotal(i) || 0), 0);
+  const big = (img || '').replace('/low.webp', '/high.webp');
+  const m = modal(`<h3>${esc(name)} <button class="btn sm" data-close>Close</button></h3>
+    <div class="pv-art" id="pv-art">${big ? `<img src="${esc(big)}" alt="${esc(name)}">` : ''}</div>
+    <p class="pv-meta">${esc(set || '')} · #${esc(num)}</p>
+    <p class="pv-own ${qty ? 'have' : ''}">${qty ? `You have <b>${qty}</b> · worth <b class="mono">${money(value)}</b>` : 'Not in your collection yet'}</p>
+    <div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap">
+      <button class="btn primary" id="pv-add">+ Add to collection</button>
+      <button class="btn" id="pv-want">♡ Want</button>
+      <a class="btn" href="#/card/${encodeURIComponent(key)}" data-close>Card details ›</a>
+    </div>`);
+  m.el.classList.add('pv-sheet');
+  tilt(m.el.querySelector('#pv-art'));
+  const full = async () => cachedCard(key) || (await pokemonByIds([key.replace(/^pokemon:/, '')]).catch(() => []))[0];
+  m.el.querySelector('#pv-add').onclick = async e => { e.currentTarget.disabled = true; const c = await full(); if (!c) return toast("Couldn't load this card. Try again."); m.close(); openAddSheet(c); };
+  m.el.querySelector('#pv-want').onclick = async e => { e.currentTarget.disabled = true; const c = await full(); if (!c) return toast("Couldn't load this card. Try again."); m.close(); openWantSheet(c); };
 }
 
 function setSection(g, t) {
@@ -172,26 +221,27 @@ function setSection(g, t) {
   for (const i of g.items) { if (!byKey.has(i.key)) byKey.set(i.key, []); byKey.get(i.key).push(i); }
   const value = g.items.reduce((s, i) => s + (itemTotal(i) || 0), 0);
   const cards = lite ? lite.cards : [...byKey.keys()].map(k => ({ key: k, ...byKey.get(k)[0] }));
-  const total = lite ? (lite.set.official || lite.cards.length) : null;
+  const total = lite ? (lite.set.official || lite.cards.length) : (g.dir?.official || null);
   const have = lite ? lite.cards.filter(c => byKey.has(c.key)).length : byKey.size;
   const pct = total ? Math.min(1, have / total) : 0;
+  const setName = lite?.set.name || g.dir?.name || g.name;
   const shownCards = t ? cards.filter(c => (c.name || '').toLowerCase().includes(t) || String(c.number) === t) : cards;
-  const sym = lite?.set.symbol;
-  return `<button class="setsec-h" aria-expanded="${!(state.settings.closedSets || {})[g.id]}">
+  const sym = lite?.set.symbol || g.dir?.symbol;
+  return `<button class="setsec-h" aria-expanded="${isOpen(g.id, g.items.length > 0)}">
       <span class="setsec-sym">${sym ? `<img src="${esc(sym)}" alt="" loading="lazy">` : `<b>${esc(String(g.id).toUpperCase().slice(0, 4))}</b>`}</span>
-      <span class="grow"><span class="t">${esc(lite?.set.name || g.name)}</span>
-        <span class="s"><b class="mono">${have}${total ? ` / ${total}` : ''}</b>${total ? ` · ${Math.round(pct * 100)}%` : ''} · <span class="mono">${money(value)}</span></span>
+      <span class="grow"><span class="t">${esc(lite?.set.name || g.dir?.name || g.name)}</span>
+        <span class="s"><b class="mono">${have}${total ? ` / ${total}` : ''}</b>${total ? ` · ${Math.round(pct * 100)}%` : ''}${value ? ` · <span class="mono">${money(value)}</span>` : ''}</span>
         ${total ? `<span class="bar"><i style="width:${(pct * 100).toFixed(1)}%"></i></span>` : ''}</span>
       <span class="chev" aria-hidden="true"></span>
     </button>
-    <div class="setsec-body">${shownCards.map(c => binderTile(c, byKey.get(c.key))).join('') || '<p class="small muted">No matches in this set.</p>'}
-      ${lite ? `<a class="setsec-more" href="#/set/pokemon/${encodeURIComponent(g.id)}">Set details, cost to finish and wishlist ›</a>` : '<p class="small muted setsec-wait">Loading the rest of this set…</p>'}</div>`;
+    <div class="setsec-body">${shownCards.map(c => binderTile({ ...c, set: c.set || setName }, byKey.get(c.key))).join('') || '<p class="small muted">No matches in this set.</p>'}
+      ${lite ? `<a class="setsec-more" href="#/set/pokemon/${encodeURIComponent(g.id)}">Set details, cost to finish and wishlist ›</a>` : '<p class="small muted setsec-wait">Loading this set…</p>'}</div>`;
 }
 
 function binderTile(c, mine) {
   const qty = mine ? mine.reduce((s, i) => s + (i.qty || 1), 0) : 0;
   const val = mine ? mine.reduce((s, i) => s + (itemTotal(i) || 0), 0) : 0;
-  return `<a class="btile${mine ? '' : ' missing'}" href="#/card/${encodeURIComponent(c.key)}" title="${esc(c.name)} · #${esc(c.number)}${mine ? '' : ' · missing'}">
+  return `<a class="btile${mine ? '' : ' missing'}" href="#/card/${encodeURIComponent(c.key)}" data-key="${esc(c.key)}" data-name="${esc(c.name)}" data-num="${esc(c.number)}" data-img="${esc(c.image || '')}" data-set="${esc(c.set || '')}" title="${esc(c.name)} · #${esc(c.number)}${mine ? '' : ' · missing'}">
     ${c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span class="ph">${esc(c.name)}</span>`}
     <span class="num">${esc(c.number)}</span>
     ${qty > 1 ? `<span class="qty">×${qty}</span>` : ''}
