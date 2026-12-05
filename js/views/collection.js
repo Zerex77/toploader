@@ -10,7 +10,7 @@ import { finishLabel } from '../api/cards.js';
 import { gameOn } from '../config.js';
 import { itemSetId, loadSetLite, cachedSetLite, setDirectory } from '../sets.js';
 import { modal, toast } from '../ui.js';
-import { tilt } from '../motion.js';
+import { reduced } from '../motion.js';
 import { pokemonByIds } from '../api/pokemon.js';
 import { openAddSheet } from './add.js';
 import { openWantSheet } from './want.js';
@@ -20,7 +20,7 @@ let root, q = '', binder = '';
 const CHUNK = 80;
 let shown = CHUNK, io = null, lastKey = '', setIo = null;
 
-// Pokémon collections are organized by set (owned in color, missing grayed out); Magic by grid, list or box.
+// Pokémon collections are organized by set (owned cards framed in gold, missing ones marked Need); Magic by grid, list or box.
 const viewOptions = () => gameOn('pokemon') ? [['sets', 'By set'], ['grid', 'Grid'], ['list', 'List']] : [['grid', 'Grid'], ['list', 'List'], ['box', 'Box']];
 const view = () => { const st = state.settings; const v = gameOn('pokemon') ? (st.pview || 'sets') : (st.view || 'grid'); return viewOptions().some(o => o[0] === v) ? v : viewOptions()[0][0]; };
 
@@ -136,7 +136,7 @@ function exportCsv() {
 
 // ---------- Pokémon: your binder, set by set ----------
 // Every Pokémon set is here: the ones you own cards from first (open), then every other set
-// (closed until you open it). Inside a set, every card: yours in full color, missing ones grayed out.
+// (closed until you open it). Inside a set, every card: all in full color; yours get a gold frame, missing ones a dashed outline and a Need tag.
 let dirCache = null;
 async function drawSets(out, list) {
   setIo?.disconnect();
@@ -178,7 +178,11 @@ async function drawSets(out, list) {
   out.querySelectorAll('.setsec:not(.closed)').forEach(s => setIo.observe(s));
   out.onclick = e => {
     const tileEl = e.target.closest('.btile');
-    if (tileEl) { e.preventDefault(); return previewCard(tileEl.dataset); }
+    if (tileEl) {
+      e.preventDefault();
+      const tiles = [...tileEl.parentElement.querySelectorAll('.btile')];
+      return previewCard(tiles.map(t => ({ ...t.dataset })), tiles.indexOf(tileEl));
+    }
     const h = e.target.closest('.setsec-h'); if (!h) return;
     const sec = h.closest('.setsec');
     sec.classList.toggle('closed');
@@ -193,26 +197,87 @@ async function drawSets(out, list) {
 const isOpen = (id, owned) => { const o = state.settings.setOpen?.[id]; return o == null ? owned : o; };
 const sectionsHtml = (gs, t, owned) => gs.map(g => `<section class="setsec${isOpen(g.id, owned) ? '' : ' closed'}" data-id="${esc(g.id)}">${setSection(g, t)}</section>`).join('');
 
-// Tap a card in the binder: a full-color preview with what you own and quick actions.
-async function previewCard({ key, name, num, img, set }) {
-  const mine = items().filter(i => i.key === key);
-  const qty = mine.reduce((s, i) => s + (i.qty || 1), 0);
-  const value = mine.reduce((s, i) => s + (itemTotal(i) || 0), 0);
-  const big = (img || '').replace('/low.webp', '/high.webp');
-  const m = modal(`<h3>${esc(name)} <button class="btn sm" data-close>Close</button></h3>
-    <div class="pv-art" id="pv-art">${big ? `<img src="${esc(big)}" alt="${esc(name)}">` : ''}</div>
-    <p class="pv-meta">${esc(set || '')} · #${esc(num)}</p>
-    <p class="pv-own ${qty ? 'have' : ''}">${qty ? `You have <b>${qty}</b> · worth <b class="mono">${money(value)}</b>` : 'Not in your collection yet'}</p>
+// Tap a card in the binder: a full-color preview. Swipe left/right (or use the arrows/keys)
+// to move through the rest of that set, in binder order.
+function previewCard(list, start) {
+  let i = start;
+  const m = modal(`<h3><span id="pv-name"></span> <button class="btn sm" data-close>Close</button></h3>
+    <div class="pv-swipe">
+      <button class="pv-nav prev" aria-label="Previous card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="pv-art" id="pv-art"></div>
+      <button class="pv-nav next" aria-label="Next card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+    <p class="pv-meta" id="pv-meta"></p>
+    <p class="pv-own" id="pv-own"></p>
     <div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap">
       <button class="btn primary" id="pv-add">+ Add to collection</button>
       <button class="btn" id="pv-want">♡ Want</button>
-      <a class="btn" href="#/card/${encodeURIComponent(key)}" data-close>Card details ›</a>
+      <a class="btn" id="pv-open" data-close>Card details ›</a>
     </div>`);
-  m.el.classList.add('pv-sheet');
-  tilt(m.el.querySelector('#pv-art'));
-  const full = async () => cachedCard(key) || (await pokemonByIds([key.replace(/^pokemon:/, '')]).catch(() => []))[0];
-  m.el.querySelector('#pv-add').onclick = async e => { e.currentTarget.disabled = true; const c = await full(); if (!c) return toast("Couldn't load this card. Try again."); m.close(); openAddSheet(c); };
-  m.el.querySelector('#pv-want').onclick = async e => { e.currentTarget.disabled = true; const c = await full(); if (!c) return toast("Couldn't load this card. Try again."); m.close(); openWantSheet(c); };
+  const el = m.el;
+  el.classList.add('pv-sheet');
+  const art = el.querySelector('#pv-art');
+  const big = img => (img || '').replace('/low.webp', '/high.webp');
+  const paint = () => {
+    const { key, name, num, img, set } = list[i];
+    const mine = items().filter(x => x.key === key);
+    const qty = mine.reduce((s, x) => s + (x.qty || 1), 0);
+    const value = mine.reduce((s, x) => s + (itemTotal(x) || 0), 0);
+    el.querySelector('#pv-name').textContent = name;
+    art.innerHTML = img ? `<img src="${esc(big(img))}" alt="${esc(name)}" draggable="false">` : `<span class="ph">${esc(name)}</span>`;
+    el.querySelector('#pv-meta').textContent = `${set || ''} · #${num}${list.length > 1 ? ` · ${i + 1} of ${list.length}` : ''}`;
+    const own = el.querySelector('#pv-own');
+    own.className = 'pv-own' + (qty ? ' have' : ' need');
+    own.innerHTML = qty ? `<span class="pv-dot"></span>You have <b>${qty}</b> · worth <b class="mono">${money(value)}</b>` : '<span class="pv-dot"></span>Still need this one';
+    el.querySelector('#pv-open').href = `#/card/${encodeURIComponent(key)}`;
+    el.querySelector('.prev').disabled = i === 0;
+    el.querySelector('.next').disabled = i === list.length - 1;
+    el.querySelectorAll('#pv-add,#pv-want').forEach(b => { b.disabled = false; });
+    // Warm the neighbors so the next swipe is instant.
+    [list[i - 1], list[i + 1]].forEach(n => { if (n?.img) new Image().src = big(n.img); });
+  };
+  const go = dir => {
+    const n = i + dir;
+    if (n < 0 || n >= list.length) {
+      if (!reduced()) art.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${-dir * 14}px)` }, { transform: 'translateX(0)' }], { duration: 220, easing: 'ease-out' });
+      return;
+    }
+    i = n;
+    if (reduced()) return paint();
+    art.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-dir * 60}%) rotate(${-dir * 6}deg)`, opacity: 0 }], { duration: 140, easing: 'ease-in' })
+      .finished.then(() => {
+        paint();
+        art.animate([{ transform: `translateX(${dir * 60}%) rotate(${dir * 6}deg)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      });
+  };
+  el.querySelector('.prev').onclick = () => go(-1);
+  el.querySelector('.next').onclick = () => go(1);
+  const onKey = e => {
+    if (!el.isConnected) return document.removeEventListener('keydown', onKey);
+    if (document.getElementById('modal-root').lastElementChild !== el.parentElement) return;
+    if (e.key === 'ArrowLeft') go(-1);
+    if (e.key === 'ArrowRight') go(1);
+  };
+  document.addEventListener('keydown', onKey);
+  // Horizontal swipe on the card: it follows your finger, then flicks to the next one.
+  let x0 = null, dx = 0;
+  art.addEventListener('pointerdown', e => { x0 = e.clientX; dx = 0; art.setPointerCapture?.(e.pointerId); });
+  art.addEventListener('pointermove', e => {
+    if (x0 == null) return;
+    dx = e.clientX - x0;
+    if (Math.abs(dx) > 4) art.style.transform = `translateX(${dx}px) rotate(${dx / 30}deg)`;
+  });
+  const end = () => {
+    if (x0 == null) return;
+    x0 = null; art.style.transform = '';
+    if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
+  };
+  art.addEventListener('pointerup', end);
+  art.addEventListener('pointercancel', end);
+  paint();
+  const full = async () => { const k = list[i].key; return cachedCard(k) || (await pokemonByIds([k.replace(/^pokemon:/, '')]).catch(() => []))[0]; };
+  el.querySelector('#pv-add').onclick = async e => { e.currentTarget.disabled = true; const c = await full(); if (!c) { e.currentTarget.disabled = false; return toast("Couldn't load this card. Try again."); } m.close(); openAddSheet(c); };
+  el.querySelector('#pv-want').onclick = async e => { e.currentTarget.disabled = true; const c = await full(); if (!c) { e.currentTarget.disabled = false; return toast("Couldn't load this card. Try again."); } m.close(); openWantSheet(c); };
 }
 
 function setSection(g, t) {
@@ -244,7 +309,7 @@ function binderTile(c, mine) {
   return `<a class="btile${mine ? '' : ' missing'}" href="#/card/${encodeURIComponent(c.key)}" data-key="${esc(c.key)}" data-name="${esc(c.name)}" data-num="${esc(c.number)}" data-img="${esc(c.image || '')}" data-set="${esc(c.set || '')}" title="${esc(c.name)} · #${esc(c.number)}${mine ? '' : ' · missing'}">
     ${c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span class="ph">${esc(c.name)}</span>`}
     <span class="num">${esc(c.number)}</span>
-    ${qty > 1 ? `<span class="qty">×${qty}</span>` : ''}
+    ${mine ? `<span class="qty">${qty > 1 ? `×${qty}` : '✓'}</span>` : '<span class="need">Need</span>'}
     ${mine && val ? `<span class="val">${money(val, { cents: val < 100 })}</span>` : ''}
   </a>`;
 }

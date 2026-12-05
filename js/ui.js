@@ -96,7 +96,7 @@ export function modal(html, { onClose } = {}) {
   sheet.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' || innerWidth >= 720) return;
     const onTop = e.target.closest('.grab, h3') || sheet.scrollTop <= 0;
-    if (!onTop || e.target.closest('input,textarea,select,.tray-strip,.curve,.dbox-stage')) return;
+    if (!onTop || e.target.closest('input,textarea,select,.tray-strip,.curve,.dbox-stage,.pv-art')) return;
     y0 = e.clientY; dy = 0;
   });
   sheet.addEventListener('pointermove', e => {
