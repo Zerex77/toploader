@@ -1,6 +1,6 @@
 // Set completion data: which sets you collect, every card in a set, what you own of it.
 import { items, records, putRecord, deleteRecord, state, save, addWant, batch } from './store.js';
-import { pokemonSetList, pokemonSetCards } from './api/pokemon.js';
+import { pokemonSetList, pokemonSetCards, pokemonSetBriefs } from './api/pokemon.js';
 import { mtgSets, mtgSetCards } from './api/mtg.js';
 import { gameOn } from './config.js';
 
@@ -43,6 +43,24 @@ export function ownedBySet() {
 
 const compact = c => ({ key: c.key, id: c.id, game: c.game, name: c.name, number: c.number, rarity: c.rarity, image: c.image, set: c.set, setCode: c.setCode, setId: c.setId,
   variants: (c.variants || []).map(v => ({ finish: v.finish, label: v.label, market: v.market })) });
+
+// A set's card list for laying out the binder: the full cached set if we have it, else a quick
+// list without prices (kept a week).
+export async function loadSetLite(game, id) {
+  const k = setKey(game, id);
+  const full = state.setCache?.[k];
+  if (full) return full;
+  const lite = (state.setLite ||= {});
+  const hit = lite[k];
+  if (hit && Date.now() - new Date(hit.at).getTime() < 7 * 864e5) return hit;
+  if (game !== 'pokemon') return null;
+  const data = await pokemonSetBriefs(id);
+  if (!data) return null;
+  lite[k] = { at: new Date().toISOString(), set: data.set, cards: data.cards };
+  save();
+  return lite[k];
+}
+export const cachedSetLite = (game, id) => state.setCache?.[setKey(game, id)] || state.setLite?.[setKey(game, id)] || null;
 
 // Full card list for a set, cached for 3 days.
 export async function loadSet(game, id, onProgress, { force = false } = {}) {

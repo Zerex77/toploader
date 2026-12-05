@@ -192,6 +192,17 @@ export function pokemonSetList() {
 }
 
 // Every card in one set with prices. onProgress(done, total).
+// A set's card list without prices: one request, enough to lay out a binder (what you have and what's missing).
+export async function pokemonSetBriefs(id) {
+  const s = await setDetail(id);
+  if (!s) return null;
+  return {
+    set: { id: s.id, game: 'pokemon', name: s.name, official: s.cardCount?.official, total: s.cardCount?.total, logo: s.logo ? s.logo + '.png' : '', symbol: s.symbol ? s.symbol + '.png' : '', released: s.releaseDate },
+    cards: (s.cards || []).map(b => ({ key: 'pokemon:' + b.id, id: b.id, game: 'pokemon', number: b.localId, name: b.name, image: b.image ? b.image + '/low.webp' : '' }))
+      .sort((a, b) => String(a.number).localeCompare(String(b.number), undefined, { numeric: true })),
+  };
+}
+
 export async function pokemonSetCards(id, onProgress) {
   const s = await setDetail(id);
   if (!s) return null;

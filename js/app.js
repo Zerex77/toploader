@@ -15,7 +15,15 @@ document.documentElement.dataset.mode = activeGame();
 
 // Switching sides: everything re-renders for the other game, with a quick crossfade.
 const modeSwitch = document.querySelector('.mode-switch');
-const drawSwitch = () => modeSwitch?.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === activeGame())));
+const DECKS_TAB = { href: '#/decks', label: 'Decks', icon: '<rect x="6" y="3" width="12" height="16" rx="1.5"/><path d="M3 7v12a2 2 0 0 0 2 2h10"/>' };
+const SETS_TAB = { href: '#/sets', label: 'Sets', icon: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><path d="M14 16.5h5M16.5 14v5"/>' };
+const drawSwitch = () => {
+  modeSwitch?.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === activeGame())));
+  // Pokémon is about collecting: its 4th tab is Sets instead of Decks.
+  const t = activeGame() === 'pokemon' ? SETS_TAB : DECKS_TAB;
+  const a = document.querySelector('.tabbar a[data-tab="decks"]');
+  if (a) { a.setAttribute('href', t.href); a.querySelector('span').textContent = t.label; a.querySelector('svg').innerHTML = t.icon; }
+};
 drawSwitch();
 modeSwitch?.addEventListener('click', e => {
   const b = e.target.closest('[data-mode]');
@@ -71,7 +79,7 @@ async function route() {
   // Sheets belong to the screen that opened them.
   $('#modal-root').replaceChildren();
   document.body.classList.remove('sheet-open');
-  const tab = { card: 'collection', deck: 'decks', shared: 'decks', wishlist: 'collection', sets: 'collection', set: 'collection' }[name] || name;
+  const tab = { card: 'collection', deck: 'decks', shared: 'decks', wishlist: 'collection', sets: activeGame() === 'pokemon' ? 'decks' : 'collection', set: activeGame() === 'pokemon' ? 'decks' : 'collection' }[name] || name;
   $$('.tabbar a').forEach(a => {
     const on = a.dataset.tab === tab;
     a.classList.toggle('active', on);

@@ -982,3 +982,35 @@ html, body { transition: background-color .35s ease; }
 :root[data-mode="pokemon"][data-theme="light"] { --accent: #C8321F; --accent-text: #A52715; --accent-edge: #7A1C0E; --gold: #D9A400; --gold-edge: #8E6B00; }
 :root[data-mode="pokemon"] .tabbar .scan-tab .diamond { background: linear-gradient(180deg, #FFDA3D, var(--gold)); box-shadow: 0 4px 0 var(--gold-edge), 0 10px 20px rgba(255, 203, 5, .3); }
 .set-cta { display: flex; flex-direction: column; gap: 4px; padding: 14px; color: var(--text); }
+
+/* ===== Pokémon binder: collection by set ===== */
+.setsec { margin-bottom: 14px; border-radius: var(--radius); background: var(--panel); box-shadow: 0 2px 0 var(--edge), inset 0 0 0 1px var(--line); overflow: hidden; }
+.setsec-h { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.setsec-h .grow { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.setsec-h .t { font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.setsec-h .s { font-size: 12.5px; color: var(--muted); }
+.setsec-h .s b { color: var(--text); }
+.setsec-h .bar { margin-top: 4px; }
+.setsec-sym { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--bg-2); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .2); }
+.setsec-sym img { width: 28px; height: 28px; object-fit: contain; }
+.setsec-sym b { font-family: var(--f-mono); font-size: 10px; }
+.setsec-h .chev { width: 10px; height: 10px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .25s; margin: 0 4px; flex: none; }
+.setsec.closed .chev { transform: rotate(-45deg); }
+.setsec-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 8px; padding: 2px 12px 14px; }
+.setsec.closed .setsec-body { display: none; }
+.setsec-more, .setsec-wait { grid-column: 1 / -1; font-size: 13px; margin: 6px 2px 0; }
+.btile { position: relative; display: block; aspect-ratio: 63 / 88; border-radius: 6px; overflow: hidden; background: var(--panel-2); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .15s; }
+.btile:active { transform: scale(.96); }
+.btile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.btile .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 6px; text-align: center; font-size: 10.5px; color: var(--muted); }
+.btile .num { position: absolute; left: 4px; top: 4px; font-family: var(--f-mono); font-size: 9.5px; font-weight: 700; padding: 1px 4px; border-radius: 4px; background: rgba(0, 0, 0, .6); color: #fff; }
+.btile .qty { position: absolute; right: 4px; top: 4px; font-family: var(--f-mono); font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: var(--gold); color: #101820; }
+.btile .val { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 4px 3px; font-family: var(--f-mono); font-size: 10px; font-weight: 700; color: #fff; text-align: center; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .75)); }
+/* Missing cards: grayed out and faded, so the gaps in the set stand out at a glance */
+.btile.missing { box-shadow: inset 0 0 0 1.5px var(--line-strong); background: var(--bg-2); }
+.btile.missing img { filter: grayscale(1) contrast(.85); opacity: .28; }
+.btile.missing .num { background: transparent; color: var(--muted); }
+.setsec.loading .setsec-h .s::after { content: ' · loading set…'; }
+.setsec-h .grow { flex: 1; }
+.setsec-body { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 7px; }
+@media (min-width: 900px) { .setsec-body { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } }

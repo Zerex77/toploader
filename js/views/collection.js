@@ -7,18 +7,24 @@ import { openImport } from './import.js';
 import { binderNav } from './binder-nav.js';
 import { tile } from './home.js';
 import { finishLabel } from '../api/cards.js';
+import { gameOn } from '../config.js';
+import { itemSetId, loadSetLite, cachedSetLite } from '../sets.js';
 
 let root, q = '', binder = '';
 // Big binders render in chunks as you scroll; `shown` survives navigation so Back restores your place.
 const CHUNK = 80;
-let shown = CHUNK, io = null, lastKey = '';
+let shown = CHUNK, io = null, lastKey = '', setIo = null;
+
+// Pokémon collections are organized by set (owned in color, missing grayed out); Magic by grid, list or box.
+const viewOptions = () => gameOn('pokemon') ? [['sets', 'By set'], ['grid', 'Grid'], ['list', 'List']] : [['grid', 'Grid'], ['list', 'List'], ['box', 'Box']];
+const view = () => { const st = state.settings; const v = gameOn('pokemon') ? (st.pview || 'sets') : (st.view || 'grid'); return viewOptions().some(o => o[0] === v) ? v : viewOptions()[0][0]; };
 
 export async function onPull() {
   const { refreshPrices } = await import('../api/cards.js');
   const { toast } = await import('../ui.js');
   try { const n = await refreshPrices(); toast(`Prices updated for ${n} cards`); } catch { toast("Couldn't update prices. Try again in a moment."); }
 }
-export function leave() { io?.disconnect(); io = null; }
+export function leave() { io?.disconnect(); io = null; setIo?.disconnect(); setIo = null; }
 
 export function render(el) {
   root = el;
@@ -33,7 +39,7 @@ export function render(el) {
       <select class="input" id="c-sort" style="width:auto">
         ${[['value', 'Value (high → low)'], ['total', 'Total value'], ['recent', 'Recently added'], ['name', 'Name'], ['set', 'Set & number']].map(([v, l]) => `<option value="${v}" ${st.sort === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
-      <div class="seg" id="c-view"><button data-v="grid" class="${!['list', 'box'].includes(st.view) ? 'on' : ''}">Grid</button><button data-v="list" class="${st.view === 'list' ? 'on' : ''}">List</button><button data-v="box" class="${st.view === 'box' ? 'on' : ''}">Box</button></div>
+      <div class="seg" id="c-view">${viewOptions().map(([v, l]) => `<button data-v="${v}" class="${view() === v ? 'on' : ''}">${l}</button>`).join('')}</div>
     </div>
     <div class="chips" id="c-binders"></div>
     <div id="c-out" style="margin-top:12px"></div>
@@ -42,7 +48,7 @@ export function render(el) {
   root.querySelector('#c-add').onclick = () => openAddMenu();
   root.querySelector('#c-q').addEventListener('input', debounce(e => { q = e.target.value; draw(); }, 150));
   root.querySelector('#c-game').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.game = b.dataset.g; save(); render(root); };
-  root.querySelector('#c-view').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.view = b.dataset.v; save(); render(root); if (st.view === 'box') requestAnimationFrame(() => root.querySelector('#c-out')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); };
+  root.querySelector('#c-view').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (gameOn('pokemon')) st.pview = b.dataset.v; else st.view = b.dataset.v; save(); render(root); if (view() === 'box') requestAnimationFrame(() => root.querySelector('#c-out')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); };
   root.querySelector('#c-sort').onchange = e => { st.sort = e.target.value; save(); draw(); };
   root.querySelector('#c-binders').onclick = e => { const b = e.target.closest('button[data-b]'); if (!b) return; binder = binder === b.dataset.b ? '' : b.dataset.b; draw(); };
   root.querySelector('#c-csv').onclick = exportCsv;
@@ -81,11 +87,12 @@ function draw() {
   }
   if (!list.length) { out.innerHTML = '<div class="empty"><b>Nothing matches</b>Try clearing the filters.</div>'; return; }
   // Reset the window when the filter/sort changes.
-  const key = [q, binder, state.settings.game, state.settings.sort, state.settings.view].join('|');
+  const key = [q, binder, state.settings.game, state.settings.sort, view()].join('|');
   if (key !== lastKey) { shown = CHUNK; lastKey = key; }
   const page = list.slice(0, shown);
   const more = list.length > shown;
-  if (state.settings.view === 'box') {
+  if (view() === 'sets') return drawSets(out, list);
+  if (view() === 'box') {
     io?.disconnect();
     deckBox(out, list.map(i => ({
       key: i.key, name: i.name, image: card(i.key)?.imageLarge || i.image?.replace('/low.webp', '/high.webp'),
@@ -93,7 +100,7 @@ function draw() {
     })), { label: 'Your collection', brand: 'Collection', onOpen: c => { location.hash = '#/card/' + encodeURIComponent(c.key); } });
     return;
   }
-  if (state.settings.view === 'list') {
+  if (view() === 'list') {
     out.innerHTML = `<div class="list">${page.map(i => `<a class="li" href="#/card/${encodeURIComponent(i.key)}">
       <img class="thumb" loading="lazy" src="${esc(i.image || '')}" alt="">
       <div class="grow"><div class="t">${esc(i.name)}${i.qty > 1 ? ` <span class="muted">×${i.qty}</span>` : ''}</div>
@@ -118,4 +125,76 @@ function exportCsv() {
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   a.download = `toploader-collection-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
+}
+
+// ---------- Pokémon: your binder, set by set ----------
+// Each set you own cards from gets a section with every card in the set: yours in full color
+// (with how many and what they're worth), the ones you're missing grayed out.
+function drawSets(out, list) {
+  setIo?.disconnect();
+  const t = q.trim().toLowerCase();
+  const groups = new Map();
+  for (const i of list) {
+    const id = itemSetId(i) || 'unknown';
+    if (!groups.has(id)) groups.set(id, { id, name: i.set || id, items: [], last: '' });
+    const g = groups.get(id);
+    g.items.push(i);
+    if ((i.addedAt || '') > g.last) g.last = i.addedAt || '';
+  }
+  const sets = [...groups.values()].sort((a, b) => b.last.localeCompare(a.last));
+  const closed = state.settings.closedSets || {};
+  out.innerHTML = sets.map(g => `<section class="setsec${closed[g.id] ? ' closed' : ''}" data-id="${esc(g.id)}">${setSection(g, t)}</section>`).join('');
+  // Fill in each set's full card list as it scrolls into view.
+  setIo = new IntersectionObserver(es => es.forEach(async e => {
+    if (!e.isIntersecting) return;
+    const sec = e.target; setIo.unobserve(sec);
+    const g = groups.get(sec.dataset.id);
+    if (!g || cachedSetLite('pokemon', g.id)) return;
+    sec.classList.add('loading');
+    await loadSetLite('pokemon', g.id).catch(() => null);
+    if (sec.isConnected) { sec.classList.remove('loading'); sec.innerHTML = setSection(g, t); }
+  }), { rootMargin: '600px 0px' });
+  out.querySelectorAll('.setsec').forEach(s => setIo.observe(s));
+  out.onclick = e => {
+    const h = e.target.closest('.setsec-h'); if (!h) return;
+    const sec = h.closest('.setsec');
+    sec.classList.toggle('closed');
+    const c = { ...(state.settings.closedSets || {}) };
+    if (sec.classList.contains('closed')) c[sec.dataset.id] = 1; else delete c[sec.dataset.id];
+    state.settings.closedSets = c; save();
+    h.setAttribute('aria-expanded', String(!sec.classList.contains('closed')));
+  };
+}
+
+function setSection(g, t) {
+  const lite = cachedSetLite('pokemon', g.id);
+  const byKey = new Map();
+  for (const i of g.items) { if (!byKey.has(i.key)) byKey.set(i.key, []); byKey.get(i.key).push(i); }
+  const value = g.items.reduce((s, i) => s + (itemTotal(i) || 0), 0);
+  const cards = lite ? lite.cards : [...byKey.keys()].map(k => ({ key: k, ...byKey.get(k)[0] }));
+  const total = lite ? (lite.set.official || lite.cards.length) : null;
+  const have = lite ? lite.cards.filter(c => byKey.has(c.key)).length : byKey.size;
+  const pct = total ? Math.min(1, have / total) : 0;
+  const shownCards = t ? cards.filter(c => (c.name || '').toLowerCase().includes(t) || String(c.number) === t) : cards;
+  const sym = lite?.set.symbol;
+  return `<button class="setsec-h" aria-expanded="${!(state.settings.closedSets || {})[g.id]}">
+      <span class="setsec-sym">${sym ? `<img src="${esc(sym)}" alt="" loading="lazy">` : `<b>${esc(String(g.id).toUpperCase().slice(0, 4))}</b>`}</span>
+      <span class="grow"><span class="t">${esc(lite?.set.name || g.name)}</span>
+        <span class="s"><b class="mono">${have}${total ? ` / ${total}` : ''}</b>${total ? ` · ${Math.round(pct * 100)}%` : ''} · <span class="mono">${money(value)}</span></span>
+        ${total ? `<span class="bar"><i style="width:${(pct * 100).toFixed(1)}%"></i></span>` : ''}</span>
+      <span class="chev" aria-hidden="true"></span>
+    </button>
+    <div class="setsec-body">${shownCards.map(c => binderTile(c, byKey.get(c.key))).join('') || '<p class="small muted">No matches in this set.</p>'}
+      ${lite ? `<a class="setsec-more" href="#/set/pokemon/${encodeURIComponent(g.id)}">Set details, cost to finish and wishlist ›</a>` : '<p class="small muted setsec-wait">Loading the rest of this set…</p>'}</div>`;
+}
+
+function binderTile(c, mine) {
+  const qty = mine ? mine.reduce((s, i) => s + (i.qty || 1), 0) : 0;
+  const val = mine ? mine.reduce((s, i) => s + (itemTotal(i) || 0), 0) : 0;
+  return `<a class="btile${mine ? '' : ' missing'}" href="#/card/${encodeURIComponent(c.key)}" title="${esc(c.name)} · #${esc(c.number)}${mine ? '' : ' · missing'}">
+    ${c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span class="ph">${esc(c.name)}</span>`}
+    <span class="num">${esc(c.number)}</span>
+    ${qty > 1 ? `<span class="qty">×${qty}</span>` : ''}
+    ${mine && val ? `<span class="val">${money(val, { cents: val < 100 })}</span>` : ''}
+  </a>`;
 }

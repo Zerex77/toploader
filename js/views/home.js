@@ -1,6 +1,6 @@
 // Home: greeting, what's in your box, quick actions, what to do next, latest pulls, decks, news.
 // Deliberately no collection value here: Toploader is about collecting, not the portfolio.
-import { gameOn } from '../config.js';
+import { gameOn, activeGame } from '../config.js';
 import { countTo } from '../motion.js';
 import { deckBox } from '../boxview.js';
 import { swipeRow, swipeToDelete } from '../swipe.js';
@@ -13,7 +13,7 @@ import { refreshPrices } from '../api/cards.js';
 import { openSearch } from './add.js';
 import { searchBox, wireSearch } from './usearch.js';
 
-let lastShown = null, booted = false;
+let lastShown = null, lastShownMode = null, booted = false;
 let root, range = 30, searching = false;
 const RANGES = [[7, '7D'], [30, '30D'], [90, '90D'], [365, '1Y'], [0, 'ALL']];
 
@@ -102,7 +102,15 @@ function draw() {
   const perDay = days.map(d => scoped.filter(i => (i.addedAt || '').slice(0, 10) === d).reduce((t, i) => t + (i.qty || 1), 0));
   const peak = Math.max(1, ...perDay);
   const next = upNext(g);
-  const myDecks = deckRows(g);
+  const myDecks = gameOn('pokemon') ? [] : deckRows(g);
+  // Pokémon side is about the collection's value: value readout, movers, most valuable.
+  const valueSide = gameOn('pokemon');
+  const value = p.poke || 0;
+  const startV = prevSnap ? prevSnap.poke ?? 0 : null;
+  const chg = startV != null ? value - startV : null;
+  const ranked = valueSide ? scoped.map(i => ({ i, unit: unitValue(i), move: cardMove(i) })) : [];
+  const valuable = [...ranked].sort((a, b) => (b.unit ?? 0) - (a.unit ?? 0)).slice(0, 6);
+  const movers = ranked.filter(r => r.move && r.unit >= 0.5 && Math.abs(r.move.change) >= 0.005).sort((a, b) => Math.abs(b.move.change) - Math.abs(a.move.change)).slice(0, 10);
   const ic = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 
   root.innerHTML = `
@@ -113,26 +121,35 @@ function draw() {
     <section class="h-value">
       <div class="row"><div class="label">Your collection</div><span class="spacer"></span>
         <div class="seg sm" id="h-game" role="tablist" aria-label="Game">${[['all', 'All'], ['pokemon', 'Pokémon'], ['mtg', 'MTG']].map(([k, l]) => `<button role="tab" aria-selected="${k === g}" data-g="${k}" class="${k === g ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-      <div class="lcd${booted ? '' : ' boot'}">
-        <div class="lcd-k">${gameOn('pokemon') ? 'IN YOUR BINDER' : 'IN YOUR BOX'}</div>
+      ${valueSide ? `<div class="lcd${booted ? '' : ' boot'}">
+        <div class="lcd-k">BINDER VALUE</div>
+        <div class="big" id="h-big">${money(value)}</div>
+        <div class="lcd-d small">${chg != null ? deltaHtml(chg, startV) + ` past ${rangeLabel.toLowerCase()}` : 'Your value chart fills in as prices update each day.'}</div>
+      </div>
+      <div class="chart-wrap sm">${sparkline(s.map(x => ({ d: x.day, v: x.poke ?? 0 })), { w: 600, h: 96, holo: true })}</div>
+      <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="h-facts small muted"><span><b class="mono">${scopedCount.toLocaleString()}</b> cards · <b class="mono">${setCount}</b> ${setCount === 1 ? 'set' : 'sets'}</span>${thisWeek ? `<span>+${thisWeek} this week</span>` : ''}</div>` : `<div class="lcd${booted ? '' : ' boot'}">
+        <div class="lcd-k">IN YOUR BOX</div>
         <div class="big"><span id="h-big">${scopedCount.toLocaleString()}</span> <span class="unit">${scopedCount === 1 ? 'CARD' : 'CARDS'}</span></div>
         <div class="lcd-d small">${thisWeek ? `+${thisWeek} this week · ` : ''}${setCount} ${setCount === 1 ? 'set' : 'sets'} · ${deckCount} ${deckCount === 1 ? 'deck' : 'decks'}</div>
         <div class="lcd-bars" aria-label="Cards added each day, last two weeks">${perDay.map((n, k) => `<i style="height:${n ? Math.max(14, Math.round(n / peak * 100)) : 6}%" class="${n ? 'on' : ''}" title="${days[k]}: ${n}"></i>`).join('')}</div>
-      </div>
+      </div>`}
     </section>
 
     <nav class="h-actions" aria-label="Quick actions">
       <a href="#/scan">${ic('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9" rx="1"/>')}<span>Scan</span></a>
       <button id="h-search">${ic('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<span>Search</span></button>
       <a href="#/sets">${ic('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><path d="M14 16.5h5M16.5 14v5"/>')}<span>Sets</span></a>
-      <a href="#/decks">${ic('<rect x="6" y="3.5" width="11" height="15" rx="1.5"/><path d="M4 7v12.5A1.5 1.5 0 0 0 5.5 21H14"/>')}<span>Decks</span></a>
+      ${valueSide ? `<a href="#/wishlist">${ic('<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>')}<span>Wishlist</span></a>` : `<a href="#/decks">${ic('<rect x="6" y="3.5" width="11" height="15" rx="1.5"/><path d="M4 7v12.5A1.5 1.5 0 0 0 5.5 21H14"/>')}<span>Decks</span></a>`}
     </nav>
 
     ${next.length ? `<h2>Up next</h2><div class="hrow snap">${next.map(n => `<a class="nx ${n.kind}" href="${n.href}">
       <span class="k">${esc(n.tag)}</span><b>${esc(n.title)}</b><span class="s">${n.sub}</span>
       ${n.pct != null ? `<span class="bar"><i style="width:${Math.round(n.pct * 100)}%"></i></span>` : ''}</a>`).join('')}</div>` : ''}
 
-    ${gameOn('pokemon') ? setsHtml() : ''}
+    ${valueSide && movers.length ? `<h2>Movers <small>this week</small></h2><div class="hrow snap">${movers.map(moverCard).join('')}</div>` : ''}
+    ${valueSide ? setsHtml() : ''}
+    ${valueSide && valuable.length ? `<h2>Most valuable <a class="small" href="#/collection">See all</a></h2><div class="grid h-grid">${valuable.slice(0, valuable.length >= 6 ? 6 : 3).map(r => tile(r.i, r.unit)).join('')}</div>` : ''}
     <div class="home-cols"><div>
       ${recent.length ? `<h2>Latest pulls <a class="small" href="#/collection">See all</a></h2><div id="h-box"></div>` : ''}
     </div><div>
@@ -154,8 +171,10 @@ function draw() {
   root.querySelector('#h-search').onclick = () => openSearch();
   root.querySelector('#h-game').onclick = e => { const b = e.target.closest('button[data-g]'); if (b) { state.settings.homeGame = b.dataset.g; save(); draw(); } };
   root.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); dismissAlert(b.dataset.dismiss, Number(b.dataset.p)); });
-  countTo(root.querySelector('#h-big'), scopedCount, v => Math.round(v).toLocaleString(), { from: lastShown ?? 0, ms: 700 });
-  lastShown = scopedCount; booted = true;
+  root.querySelector('#h-ranges')?.addEventListener('click', e => { const b = e.target.closest('button[data-r]'); if (b) { range = Number(b.dataset.r); draw(); } });
+  const shownNum = valueSide ? value : scopedCount;
+  countTo(root.querySelector('#h-big'), shownNum, valueSide ? v => money(v) : v => Math.round(v).toLocaleString(), { from: lastShownMode === activeGame() ? lastShown ?? 0 : 0, ms: valueSide ? 900 : 700 });
+  lastShown = shownNum; lastShownMode = activeGame(); booted = true;
   drawNews(); drawPopular();
 }
 
@@ -166,7 +185,7 @@ function upNext(g) {
     if (g !== 'all' && w.game !== g) continue;
     out.push({ kind: 'alert', tag: 'Price target hit', title: w.name, sub: `${money(price)} <span class="muted">· your target ${money(w.target)}</span>`, href: '#/card/' + encodeURIComponent(w.key), score: 100 });
   }
-  for (const d of decks()) {
+  for (const d of gameOn('pokemon') ? [] : decks()) {
     if (g !== 'all' && d.game !== g) continue;
     const cv = coverage(d);
     const miss = cv.total - cv.have;
