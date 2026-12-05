@@ -1,15 +1,23 @@
 // Toploader configuration.
 // Fill these in after following README.md. Every value is safe to ship in a public site:
 // the Supabase anon key is meant to be public (row-level security protects the data).
-export const APP_VERSION = '3.6';
+export const APP_VERSION = '3.7';
 
 // True inside the iOS app (Capacitor injects window.Capacitor).
-// Which games the app shows. Pokémon is turned off for now: its cards, decks and wishlist stay
-// saved and synced in the background, and come back by adding 'pokemon' here.
-const gamesOverride = (() => { try { return JSON.parse(localStorage.getItem('toploader:games') || 'null'); } catch { return null; } })();
-export const GAMES = Array.isArray(gamesOverride) && gamesOverride.length ? gamesOverride : ['mtg'];
-export const gameOn = g => GAMES.includes(g);
-export const SINGLE_GAME = GAMES.length === 1 ? GAMES[0] : null;
+// Toploader has two sides, Magic and Pokémon, switched from the top bar. Each side only shows its
+// own game; the other game's cards, decks and wishlist stay saved and synced.
+export const GAMES = ['mtg', 'pokemon'];
+let current = (() => { try { return localStorage.getItem('toploader:mode'); } catch { return null; } })();
+if (!GAMES.includes(current)) current = 'mtg';
+export const activeGame = () => current;
+export const gameOn = g => g === current;
+export function setActiveGame(g) {
+  if (!GAMES.includes(g)) return;
+  current = g;
+  try { localStorage.setItem('toploader:mode', g); } catch { /* private mode: lasts for this visit */ }
+  if (typeof document !== 'undefined') document.documentElement.dataset.mode = g;
+}
+export const gameName = g => (g === 'pokemon' ? 'Pokémon' : 'Magic');
 
 export const NATIVE = !!(typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.());
 // Public web address, used for links that leave the app (email confirmations, password resets).

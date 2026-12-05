@@ -2,7 +2,7 @@
 import { gameOn } from '../config.js';
 import { searchPokemon, pokemonByIds, POKE_FINISH_LABEL } from './pokemon.js';
 import { searchMtg, mtgCollection, MTG_FINISH_LABEL } from './mtg.js';
-import { state, items, wants, priceAlerts, card as cachedCard, cacheCard, save, emit, snapshotPortfolio, shareTodayPrices, putRecord } from '../store.js';
+import { state, items, wants, allItems, allWants, priceAlerts, card as cachedCard, cacheCard, save, emit, snapshotPortfolio, shareTodayPrices, putRecord } from '../store.js';
 import { CONFIG } from '../config.js';
 
 export async function searchCards(text, game = 'all') {
@@ -25,7 +25,7 @@ export function needsRefresh() {
 // Re-price every card in the collection (batched), then snapshot the portfolio.
 export async function refreshPrices({ onProgress } = {}) {
   // Owned cards plus wishlist cards (so price alerts stay current).
-  const its = [...items(), ...wants()];
+  const its = [...allItems(), ...allWants()];
   const pokeIds = [...new Set(its.filter(i => i.game === 'pokemon').map(i => i.cardId).filter(Boolean))];
   const mtgIds = [...new Set(its.filter(i => i.game === 'mtg').map(i => i.cardId).filter(Boolean))];
   const total = pokeIds.length + mtgIds.length;

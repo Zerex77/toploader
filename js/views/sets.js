@@ -1,5 +1,5 @@
 // Sets you collect, with completion bars.
-import { SINGLE_GAME, GAMES } from '../config.js';
+import { activeGame } from '../config.js';
 import { esc, modal, debounce, searchIcon } from '../ui.js';
 import { binderNav } from './binder-nav.js';
 import { ownedBySet, tracked, setDirectory, setKey, itemSetId } from '../sets.js';
@@ -10,7 +10,7 @@ let root, dirs = {};
 export function render(el) {
   root = el;
   draw();
-  Promise.all(GAMES.map(g => setDirectory(g).then(d => { dirs[g] = d; }).catch(() => {}))).then(() => root.isConnected && draw());
+  Promise.all([activeGame()].map(g => setDirectory(g).then(d => { dirs[g] = d; }).catch(() => {}))).then(() => root.isConnected && draw());
 }
 export function refresh() { if (root?.isConnected) draw(); }
 
@@ -44,7 +44,7 @@ function draw() {
 }
 
 function pickSet() {
-  let game = SINGLE_GAME || 'pokemon';
+  let game = activeGame();
   const m = modal(`<h3>Track a set <button class="btn sm" data-close>Close</button></h3>
     <div class="seg" id="p-game" style="margin-bottom:10px"><button data-g="pokemon" class="${game === 'pokemon' ? 'on' : ''}">Pokémon</button><button data-g="mtg" class="${game === 'mtg' ? 'on' : ''}">MTG</button></div>
     <div class="search">${searchIcon}<input class="input" id="p-q" placeholder="Set name"></div>

@@ -64,8 +64,8 @@ function draw() {
       ${searchBox('hs')}
       <section class="h-value h-start">
         <div class="label">Your collection</div>
-        <div class="lcd${booted ? '' : ' boot'}"><div class="lcd-k">IN YOUR BOX</div><div class="big">0 <span class="unit">CARDS</span></div></div>
-        <p class="small muted" style="margin:8px 0 12px">Add your first cards to start filling the box.</p>
+        <div class="lcd${booted ? '' : ' boot'}"><div class="lcd-k">${gameOn('pokemon') ? 'IN YOUR BINDER' : 'IN YOUR BOX'}</div><div class="big">0 <span class="unit">CARDS</span></div></div>
+        <p class="small muted" style="margin:8px 0 12px">${gameOn('pokemon') ? 'Add your first cards to start filling your binder.' : 'Add your first cards to start filling the box.'}</p>
         <div class="start">
           <a class="first" href="#/scan">${ic('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9"/>')}<span><b>Scan cards</b><small>Point your camera. Pile mode handles stacks.</small></span><span class="chev">›</span></a>
           <button id="h-import">${ic('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')}<span><b>Import a collection</b><small>From Collectr, TCGplayer, ManaBox, Moxfield…</small></span><span class="chev">›</span></button>
@@ -114,7 +114,7 @@ function draw() {
       <div class="row"><div class="label">Your collection</div><span class="spacer"></span>
         <div class="seg sm" id="h-game" role="tablist" aria-label="Game">${[['all', 'All'], ['pokemon', 'Pokémon'], ['mtg', 'MTG']].map(([k, l]) => `<button role="tab" aria-selected="${k === g}" data-g="${k}" class="${k === g ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div class="lcd${booted ? '' : ' boot'}">
-        <div class="lcd-k">IN YOUR BOX</div>
+        <div class="lcd-k">${gameOn('pokemon') ? 'IN YOUR BINDER' : 'IN YOUR BOX'}</div>
         <div class="big"><span id="h-big">${scopedCount.toLocaleString()}</span> <span class="unit">${scopedCount === 1 ? 'CARD' : 'CARDS'}</span></div>
         <div class="lcd-d small">${thisWeek ? `+${thisWeek} this week · ` : ''}${setCount} ${setCount === 1 ? 'set' : 'sets'} · ${deckCount} ${deckCount === 1 ? 'deck' : 'decks'}</div>
         <div class="lcd-bars" aria-label="Cards added each day, last two weeks">${perDay.map((n, k) => `<i style="height:${n ? Math.max(14, Math.round(n / peak * 100)) : 6}%" class="${n ? 'on' : ''}" title="${days[k]}: ${n}"></i>`).join('')}</div>
@@ -132,12 +132,14 @@ function draw() {
       <span class="k">${esc(n.tag)}</span><b>${esc(n.title)}</b><span class="s">${n.sub}</span>
       ${n.pct != null ? `<span class="bar"><i style="width:${Math.round(n.pct * 100)}%"></i></span>` : ''}</a>`).join('')}</div>` : ''}
 
+    ${gameOn('pokemon') ? setsHtml() : ''}
     <div class="home-cols"><div>
       ${recent.length ? `<h2>Latest pulls <a class="small" href="#/collection">See all</a></h2><div id="h-box"></div>` : ''}
     </div><div>
       ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list h-decks">${myDecks.join('')}</div>` : ''}
       <div id="h-news"></div>
       <div id="h-pop"></div>
+      <div id="h-meta"></div>
     </div></div>`;
 
   const boxEl = root.querySelector('#h-box');
@@ -200,7 +202,7 @@ async function drawPopular() {
   if (!pop || !workerEnabled()) return;
   const g = state.settings.homeGame || 'all';
   const empty = !items().length;
-  if (g !== 'pokemon') getHotCommanders('week').then(list => {
+  if (gameOn('mtg')) getHotCommanders('week').then(list => {
     if (!pop.isConnected || !list.length) return;
     pop.innerHTML = `<h2>Popular Commanders <a class="small" href="#/decks">Browse decks</a></h2><div class="hrow snap">${list.slice(0, 12).map((c, i) => `<a class="mv" href="#/decks" data-slug="${esc(c.slug)}" data-name="${esc(c.name)}" data-img="${esc(c.image || '')}">
       ${c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="">` : '<img alt="">'}
@@ -211,7 +213,7 @@ async function drawPopular() {
       (await import('./decks.js')).openAverageDeck(t.dataset.slug, t.dataset.name, t.dataset.img);
     };
   }).catch(() => {});
-  if (meta && empty && gameOn('pokemon')) getPokemonMeta().then(list => {
+  if (meta && gameOn('pokemon')) getPokemonMeta().then(list => {
     if (!meta.isConnected || !list.length) return;
     meta.innerHTML = `<h2>Top Pokémon decks <a class="small" href="#/decks">More</a></h2><div class="list">${list.slice(0, 5).map(d => `<a class="li" target="_blank" rel="noopener" href="${esc(d.url)}">
       <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${esc(d.share || '')}</div></div><div class="v small">Lists ↗</div></a>`).join('')}</div>`;
@@ -249,4 +251,18 @@ export function tile(i, unit) {
 
 function wireDeckSwipe() {
   root.querySelectorAll('.h-decks').forEach(el => swipeToDelete(el, async id => (await import('./decks.js')).removeDeck(id)));
+}
+
+// Pokémon side: the sets you're completing, front and center.
+function setsHtml() {
+  const list = tracked().map(t => {
+    const entry = state.setCache?.[t.key];
+    if (!entry) return null;
+    const pr = progress(entry, 'set');
+    return { t, entry, pr };
+  }).filter(Boolean).sort((a, b) => b.pr.pct - a.pr.pct).slice(0, 4);
+  if (!list.length) return `<h2>Your sets</h2><a class="panel set-cta" href="#/sets"><b>Track a set</b><span class="small muted">See what you're missing from any set and fill your binder page by page.</span></a>`;
+  return `<h2>Your sets <a class="small" href="#/sets">All sets</a></h2><div class="list">${list.map(({ t, entry, pr }) => `<a class="li" href="#/set/${t.game}/${encodeURIComponent(t.setId)}">
+    <div class="grow"><div class="t">${esc(entry.set.name)}</div><div class="s">${pr.have} of ${pr.total} · ${pr.total - pr.have} to go</div>
+    <div class="bar"><i style="width:${Math.round(pr.pct * 100)}%"></i></div></div><div class="v mono">${Math.round(pr.pct * 100)}%</div></a>`).join('')}</div>`;
 }

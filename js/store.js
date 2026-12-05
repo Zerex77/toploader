@@ -141,6 +141,9 @@ export const items = () => records('item').map(r => r.data).filter(shown);
 export const decks = () => records('deck').map(r => r.data).filter(shown);
 export const isOwned = key => items().some(i => i.key === key);
 export const wants = () => records('want').map(r => r.data).filter(shown);
+// Every game's cards (price refresh keeps both sides current).
+export const allItems = () => records('item').map(r => r.data);
+export const allWants = () => records('want').map(r => r.data);
 export const wantFor = key => wants().find(w => w.key === key) || null;
 export const isWanted = key => !!wantFor(key);
 

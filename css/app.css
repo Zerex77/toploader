@@ -961,3 +961,24 @@ h2 small, .label, .eyebrow, .nx .k, .news-item .src, .lcd-k, .h-value .label, .d
 /* Only one game turned on: no game pickers anywhere */
 .single-game #h-game, .single-game #c-game, .single-game #s-game, .single-game #w-game, .single-game #sc-game,
 .single-game #p-game, .single-game #im-game, .single-game #n-game, .single-game #n-src { display: none !important; }
+
+/* ===== Magic / Pokémon switch ===== */
+.mode-switch { position: relative; display: grid; grid-template-columns: 1fr 1fr; height: 36px; padding: 3px; border-radius: 12px; background: var(--bg-2); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .2); }
+.mode-switch button { position: relative; z-index: 1; border: 0; background: none; padding: 0 12px; font-family: var(--f-mono); font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); cursor: pointer; transition: color .2s; min-width: 72px; }
+.mode-switch button[aria-selected="true"] { color: var(--text); }
+.mode-switch .thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 9px; background: var(--panel); box-shadow: 0 2px 0 var(--edge), inset 0 0 0 1px var(--line); transition: transform .32s cubic-bezier(.3, 1.3, .5, 1); }
+:root[data-mode="pokemon"] .mode-switch .thumb { transform: translateX(100%); }
+.mode-switch .thumb::after { content: ''; position: absolute; left: 8px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 6px var(--gold); }
+.mode-switch button { padding-left: 18px; }
+.topbar-right { gap: 8px; }
+@media (max-width: 380px) { .brand span { display: none; } .mode-switch button { min-width: 64px; font-size: 10px; } }
+#view.mode-swap { opacity: 0; transform: translateY(6px); transition: opacity .15s, transform .15s; }
+html, body { transition: background-color .35s ease; }
+.logo .front { fill: var(--logo-front, #006778); transition: fill .35s; }
+.logo .back2 { fill: var(--gold); transition: fill .35s; }
+
+/* Pokémon side: red and yellow accents on the same hardware */
+:root[data-mode="pokemon"] { --accent: #D83A2A; --accent-ink: #FFFFFF; --accent-text: #FF7B6B; --accent-edge: #84200F; --gold: #FFCB05; --gold-edge: #A58200; --lcd-fg: #FFD84A; --lcd-dim: #A8892A; --logo-front: #D83A2A; }
+:root[data-mode="pokemon"][data-theme="light"] { --accent: #C8321F; --accent-text: #A52715; --accent-edge: #7A1C0E; --gold: #D9A400; --gold-edge: #8E6B00; }
+:root[data-mode="pokemon"] .tabbar .scan-tab .diamond { background: linear-gradient(180deg, #FFDA3D, var(--gold)); box-shadow: 0 4px 0 var(--gold-edge), 0 10px 20px rgba(255, 203, 5, .3); }
+.set-cta { display: flex; flex-direction: column; gap: 4px; padding: 14px; color: var(--text); }
