@@ -10,6 +10,7 @@ import { takeScanResult } from '../scanstate.js';
 import { openWantSheet } from './want.js';
 import { modal } from '../ui.js';
 import { tilt } from '../motion.js';
+import { deckUsage, ownedIndex, norm } from '../decklist.js';
 
 let root, key, finish, remote = [];
 let printFilter = 'All', printsAll = false;
@@ -95,6 +96,7 @@ function draw() {
           ${mine.length && myProfile() ? `<button class="btn ${inShowcase(c.key) ? 'on-show' : ''}" id="d-show" aria-pressed="${inShowcase(c.key)}">${inShowcase(c.key) ? '★ Showcased' : '☆ Showcase'}</button>` : ''}
         </div>
         ${want?.target != null ? `<p class="small muted" style="margin:0">You'll get an alert at ${money(want.target)} or less.</p>` : ''}
+        ${usedIn(c)}
         ${c.game === 'mtg' && c.oracleId ? '<div id="d-prints"><h2>Printings &amp; variants</h2><div class="skeleton" style="height:120px"></div></div>' : ''}
 
         <h2>Price history</h2>
@@ -200,4 +202,15 @@ function showScanBanner(c, scan) {
     });
   });
   openAddSheet(c, { onDone: () => { location.hash = '#/scan'; } });
+}
+
+// Which of your decks run this card, and whether you own enough copies for all of them.
+function usedIn(c) {
+  const use = deckUsage(c.game).get(norm(c.name)) || [];
+  if (!use.length) return '';
+  const owned = ownedIndex(c.game).get(norm(c.name)) || 0;
+  const need = use.reduce((t, x) => t + x.qty, 0);
+  return `<h2>In your decks <small>${use.length}</small></h2>
+    <div class="list">${use.map(x => `<a class="li" href="#/deck/${encodeURIComponent(x.id)}"><div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${x.qty} cop${x.qty === 1 ? 'y' : 'ies'}</div></div><span class="v">›</span></a>`).join('')}</div>
+    <p class="small ${owned < need ? 'warn-text' : 'muted'}" style="margin-top:6px">${owned >= need ? `You own ${owned}, enough for every deck.` : owned ? `You own ${owned} but your decks use ${need}. Move it between decks or pick up ${need - owned} more.` : `You don't own this card yet. Your decks use ${need}.`}</p>`;
 }

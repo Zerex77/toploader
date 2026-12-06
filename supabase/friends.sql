@@ -46,6 +46,10 @@ language sql immutable set search_path = '' as $$
     'key', d->'key', 'game', d->'game', 'name', d->'name', 'set', d->'set', 'setCode', d->'setCode',
     'number', d->'number', 'rarity', d->'rarity', 'image', d->'image', 'finish', d->'finish',
     'condition', d->'condition', 'grade', nullif(d->>'grade', ''), 'qty', d->'qty', 'addedAt', d->'addedAt',
+    'trade', case when (d->>'trade')::boolean then true end,
+    'lang', nullif(d->>'lang', ''),
+    'signed', case when (d->>'signed')::boolean then true end,
+    'altered', case when (d->>'altered')::boolean then true end,
     'value', case when with_value then d->'value' end));
 $$;
 

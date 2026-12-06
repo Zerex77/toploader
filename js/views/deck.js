@@ -15,6 +15,7 @@ import { getPokemonMeta } from '../api/feeds.js';
 import { openDeckCard, deckTags, autoTag } from './deckcard.js';
 import { withHistory, historyHtml } from '../deckhistory.js';
 import { takeBuilder, setCommander } from '../deckops.js';
+import { pickFolder } from './decks.js';
 import { communityReady, publishDeck, unpublishDeck, autoRepublish, getCommunityDeck, likeDeck, commentDeck, deleteComment, renderPrimer } from '../community.js';
 
 let meta = null, analyzing = false;
@@ -31,7 +32,7 @@ export function render(el, param) {
   if (takeBuilder(id)) setTimeout(() => root.isConnected && openBuilder({ deck, save }), 250);
   loadComm(rec.data);
   // Older decks were priced before stats existed: price again to get card types, costs and roles.
-  const stale = rec.data.priced && Object.values(rec.data.priced).some(x => x && (rec.data.game === 'mtg' ? (x.t === undefined || x.mc === undefined) : x.cat === undefined));
+  const stale = rec.data.priced && Object.values(rec.data.priced).some(x => x && (rec.data.game === 'mtg' ? (x.t === undefined || x.mc === undefined || x.pm === undefined) : x.cat === undefined));
   if (!rec.data.priced || stale) runPricing(); else analyze();
 }
 
@@ -117,7 +118,8 @@ function draw() {
   const sorter = (a, b) => sortBy === 'name' ? a.name.localeCompare(b.name)
     : sortBy === 'price' ? (b.unit ?? -1) - (a.unit ?? -1) || a.name.localeCompare(b.name)
     : (isLand(a) - isLand(b)) || cmcOf(a) - cmcOf(b) || a.name.localeCompare(b.name);
-  const shown = cv.lines.filter(l => filter === 'all' || (filter === 'missing' ? l.missing > 0 && !isBasic(l.name) : l.have > 0)).sort(sorter);
+  if (filter === 'shared' && !cv.shared) filter = 'all';
+  const shown = cv.lines.filter(l => filter === 'all' || (filter === 'missing' ? l.missing > 0 && !isBasic(l.name) : filter === 'shared' ? l.short : l.have > 0)).sort(sorter);
   const cmd = shown.filter(l => l.board === 'commander');
   const rest = shown.filter(l => l.board !== 'commander');
   const groups = new Map();
@@ -131,9 +133,11 @@ function draw() {
   const tagOrder = [...deckTags(d), 'Untagged', 'Lands'];
   const costOrder = g => g === 'Lands' ? 99 : parseInt(g, 10);
   const sortGroups = (a, b) => byTag ? tagOrder.indexOf(a[0]) - tagOrder.indexOf(b[0]) : groupMode === 'cost' ? costOrder(a[0]) - costOrder(b[0]) : ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]);
-  const ownBadge = l => isBasic(l.name) ? '' : l.missing === 0 ? '' : l.have > 0 ? `<span class="need part">${l.have}/${l.qty}</span>` : '<span class="need">Need</span>';
+  const ownBadge = l => isBasic(l.name) ? '' : l.missing === 0 ? (l.short ? '<span class="need shared">Shared</span>' : '') : l.have > 0 ? `<span class="need part">${l.have}/${l.qty}</span>` : '<span class="need">Need</span>';
+  const usedIn = l => l.others.map(x => x.name).join(', ');
   const status = l => isBasic(l.name) ? ''
-    : l.missing === 0 ? '<span class="own-dot" title="Owned" aria-label="Owned"></span>'
+    : l.missing === 0 && l.short ? `<span class="own-dot shared" title="You own ${l.owned}, also used in ${esc(usedIn(l))}" aria-label="Shared: you own ${l.owned}, also used in ${esc(usedIn(l))}"></span>`
+    : l.missing === 0 ? `<span class="own-dot" title="Owned${l.others.length ? `, also in ${esc(usedIn(l))}` : ''}" aria-label="Owned"></span>`
     : l.have > 0 ? `<span class="own-dot part" title="You own ${l.have} of ${l.qty}" aria-label="You own ${l.have} of ${l.qty}"></span>` : '<span class="own-dot miss" title="Missing" aria-label="Missing"></span>';
   const img = l => l.print?.image || l.info?.image || '';
   const big = l => l.print?.image || l.info?.imageLarge || l.info?.image || '';
@@ -147,7 +151,7 @@ function draw() {
         ${editing && l.board !== 'commander' ? `<button class="btn sm" data-tomaybe="${esc(l.name)}">Maybe</button>` : ''}
         ${editing ? `<button class="x" data-rm="${esc(l.name)}" aria-label="Remove ${esc(l.name)} from deck">✕</button>` : ''}
       </div>`;
-  const tile = (l, cls) => `<button type="button" class="${cls} tappable-card${!isBasic(l.name) && l.missing > 0 ? (l.have > 0 ? ' is-part' : ' is-need') : ''}" data-line="${esc(l.name)}" data-board="${esc(l.board || 'main')}" aria-label="${esc(l.name)}${l.qty > 1 ? `, ${l.qty} copies` : ''}">
+  const tile = (l, cls) => `<button type="button" class="${cls} tappable-card${!isBasic(l.name) && l.missing > 0 ? (l.have > 0 ? ' is-part' : ' is-need') : l.short ? ' is-shared' : ''}" data-line="${esc(l.name)}" data-board="${esc(l.board || 'main')}" aria-label="${esc(l.name)}${l.qty > 1 ? `, ${l.qty} copies` : ''}">
       ${img(l) ? `<img src="${esc(view === 'stacks' ? big(l) : img(l))}" alt="" loading="lazy" draggable="false">` : `<span class="ph-name">${esc(l.name)}</span>`}
       ${l.qty > 1 ? `<span class="qb">×${l.qty}</span>` : ''}${ownBadge(l)}</button>`;
   const groupHead = (title, list) => `<h4><span>${title} · ${list.reduce((n, l) => n + l.qty, 0)}</span><span class="mono">${money(list.reduce((t, l) => t + (l.unit ?? 0) * l.qty, 0), { cents: false })}</span></h4>`;
@@ -165,6 +169,7 @@ function draw() {
       ${isPreview(id) ? '<span style="width:44px"></span>' : '<button class="icon-btn" id="k-menu" aria-label="More deck actions"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></button>'}
     </div>
     ${isPreview(id) ? `<div class="preview-bar"><span><b>Preview</b> · not in your decks yet</span><button class="btn sm primary" id="k-keep">Save to my decks</button></div>` : ''}
+    <div class="dk-hero">
     <div class="showcase">
       <button class="sbox" id="k-showcase" style="${boxTheme(d, cv)}" aria-label="Open the ${esc(d.name)} deck box and flip through its cards">
         <span class="sbox-lid"><span class="sbox-seam"></span><span class="sbox-mark">TOPLOADER</span></span>
@@ -175,8 +180,9 @@ function draw() {
         </span>
       </button>
       <div class="shelf" aria-hidden="true"></div>
-      <div class="sbox-hint">Tap the box to flip through</div>
+      <div class="sbox-hint">Tap to flip</div>
     </div>
+    <div class="hero-info">
     <h1 class="deck-title">${esc(d.name)}</h1>
     ${d.source?.type === 'community' && isPreview(id) ? `<p class="deck-by">Shared by <a href="#/friend/${encodeURIComponent(d.source.handle)}">@${esc(d.source.handle)}</a></p>` : ''}
     ${commId(d) ? `<div class="comm-bar"><button class="btn sm${comm?.liked ? ' on-like' : ''}" id="k-like" ${comm ? '' : 'disabled'} aria-pressed="${!!comm?.liked}">${comm?.liked ? '♥' : '♡'} ${comm ? comm.likes : '…'}</button>
@@ -185,6 +191,7 @@ function draw() {
     <p class="deck-summary" style="margin-top:14px">${cv.have === cv.total ? `<b>You own every card</b> in this deck.` : `You own <b>${cv.have} of ${cv.total}</b> cards.${d.priced ? ` <b class="mono">${money(cv.missingCost)}</b> to finish${cv.unpriced ? ` (+${cv.unpriced} unpriced)` : ''}.` : ''}`}</p>
     <div class="progress" style="margin-top:8px" role="progressbar" aria-valuenow="${Math.round(cv.pct * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="Cards owned"><i style="width:${(cv.pct * 100).toFixed(1)}%"></i></div>
     <p class="small muted" style="margin:6px 0 0">${d.priced ? `Whole deck is worth about ${money(cv.fullCost, { cents: false })}.` : pricing ? 'Getting prices…' : ''}</p>
+    </div></div>
     ${d.priced && !pricing ? powerCard(analysis(d)) : ''}
     ${d.priced && !pricing && d.game === 'mtg' ? curveStrip(analysis(d)) : ''}
 
@@ -192,15 +199,13 @@ function draw() {
       <button class="btn sm primary" id="k-add">+ Add cards</button>
       ${d.game === 'mtg' && !isPreview(id) ? '<button class="btn sm" id="k-lands">Basic lands</button>' : ''}
       <button class="btn sm" id="k-play">Playtest</button>
-      <button class="btn sm" id="k-hand">Sample hand</button>
-      ${isPreview(id) ? '' : '<button class="btn sm" id="k-share">Share</button>'}
-      ${missing.length ? '<button class="btn sm" id="k-want">♡ Want missing</button>' : ''}
+      ${isPreview(id) ? '<button class="btn sm" id="k-hand">Sample hand</button>' : ''}
       ${editing ? '<button class="btn sm primary" id="k-done">Done editing</button>' : ''}
     </div>
 
     ${d.primer ? `<details class="primer" ${isPreview(id) ? 'open' : ''}><summary>Primer${isPreview(id) ? '' : ' <button class="btn sm" id="k-primer-edit">Edit</button>'}</summary><div class="primer-body">${renderPrimer(d.primer)}</div></details>` : ''}
     <div class="row deck-controls" style="margin-top:12px">
-      <div class="tabs" id="k-filter">${[['all', 'All'], ['missing', `Missing ${missCount}`], ['owned', `Owned ${cv.have}`]].map(([f, l]) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="tabs" id="k-filter">${[['all', 'All'], ['missing', `Missing ${missCount}`], ['owned', `Owned ${cv.have}`], ...(cv.shared && !isPreview(id) ? [['shared', `Shared ${cv.shared}`]] : [])].map(([f, l]) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${l}</button>`).join('')}</div>
       <span class="spacer"></span>
       <div class="seg sm icon-seg" id="k-view" role="tablist" aria-label="Show cards as">${[['list', 'List', '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>'], ['stacks', 'Stacks', '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="7" height="18" rx="1.5"/><rect x="13" y="3" width="7" height="18" rx="1.5"/><path d="M4 7h7M4 11h7M13 7h7"/></svg>'], ['grid', 'Grid', '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.2"/><rect x="13" y="4" width="7" height="7" rx="1.2"/><rect x="4" y="13" width="7" height="7" rx="1.2"/><rect x="13" y="13" width="7" height="7" rx="1.2"/></svg>']].map(([k, l, ic]) => `<button role="tab" data-v="${k}" aria-label="${l}" title="${l}" aria-selected="${view === k}" class="${view === k ? 'on' : ''}">${ic}</button>`).join('')}</div>
     </div>
@@ -230,13 +235,7 @@ function draw() {
 
   root.querySelector('#k-power')?.addEventListener('click', () => openPower(d, analysis(d)));
   root.querySelector('#k-showcase').addEventListener('click', e => openBox(d, coverage(deck()), e.currentTarget));
-  root.querySelector('#k-want')?.addEventListener('click', () => {
-    const list = missing.filter(l => l.info?.key);
-    if (!list.length) return toast('Still getting prices. Try again in a moment.');
-    const ids = [];
-    batch(() => list.forEach(l => ids.push(addWant({ key: l.info.key, game: d.game, name: l.info.name || l.name, image: l.info.image }, { source: `deck:${d.name}` }).id)));
-    toast(`Added ${list.length} cards to your wishlist`, { action: { label: 'Undo', run: () => batch(() => ids.forEach(deleteRecord)) } });
-  });
+  root.querySelector('#k-want')?.addEventListener('click', () => wantMissing(d, missing));
   root.querySelector('#k-done')?.addEventListener('click', () => { editing = false; draw(); });
   root.querySelector('#k-menu')?.addEventListener('click', () => deckMenu(d, missing));
   root.querySelector('#k-keep')?.addEventListener('click', () => {
@@ -259,7 +258,7 @@ function draw() {
   root.querySelector('#k-add').onclick = () => openBuilder({ deck, save });
   root.querySelector('#k-lands')?.addEventListener('click', async () => (await import('./lands.js')).openLands({ deck, save }));
   root.querySelector('#k-pickcmd')?.addEventListener('click', () => pickCommanderFromDeck());
-  root.querySelector('#k-hand').onclick = () => openHand(deck());
+  root.querySelector('#k-hand')?.addEventListener('click', () => openHand(deck()));
   root.querySelector('#k-primer-edit')?.addEventListener('click', e => { e.preventDefault(); editPrimer(); });
   root.querySelector('#k-like')?.addEventListener('click', async e => {
     e.currentTarget.disabled = true;
@@ -312,6 +311,11 @@ function deckMenu(d, missing) {
   const ic = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
   const m = modal(`<h3>${esc(d.name)} <button class="btn sm" data-close>Close</button></h3>
     <div class="menu-list">
+      <button data-a="hand">${ic('<rect x="3" y="6" width="8" height="12" rx="1.5" transform="rotate(-12 7 12)"/><rect x="11" y="5" width="8" height="12" rx="1.5" transform="rotate(10 15 11)"/>')}Sample hand</button>
+      ${missing.length ? `<button data-a="want">${ic('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>')}Add ${missing.length} missing to wishlist</button>` : ''}
+      <button data-a="duplicate">${ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/><path d="M14 11v6M11 14h6"/>')}Duplicate deck</button>
+      <button data-a="folder">${ic('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>')}${d.folder ? `Folder: ${esc(d.folder)}` : 'Put in a folder'}</button>
+      <button data-a="pin">${ic('<path d="M12 17v4M8 3h8l-1 6 3 3v2H6v-2l3-3z"/>')}${d.pinned ? 'Unpin from the top' : 'Pin to the top'}</button>
       <button data-a="rename">${ic('<path d="M4 20h4L19 9l-4-4L4 16z"/>')}Rename deck</button>
       <button data-a="edit">${ic('<path d="M4 7h16M4 12h16M4 17h10"/>')}Remove cards from the list</button>
       ${missing.length ? `<button data-a="copy-missing">${ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>')}Copy missing cards</button>` : ''}
@@ -330,6 +334,11 @@ function deckMenu(d, missing) {
     m.close();
     const a = b.dataset.a;
     if (a === 'rename') renameDeck(d);
+    if (a === 'hand') openHand(deck());
+    if (a === 'want') wantMissing(d, missing);
+    if (a === 'duplicate') duplicateDeck();
+    if (a === 'folder') pickFolder(deck(), f => { save({ ...deck(), folder: f || undefined }); toast(f ? `Moved to ${f}` : 'Removed from its folder'); });
+    if (a === 'pin') { const p = !deck().pinned; save({ ...deck(), pinned: p }); toast(p ? 'Pinned to the top of your decks' : 'Unpinned'); }
     if (a === 'edit') { editing = true; draw(); toast('Tap ✕ next to a card to remove it'); }
     if (a === 'copy-missing') copy(toText(missing), 'Missing cards copied');
     if (a === 'copy-all') copy(deckText(deck()), 'Decklist copied');
@@ -345,6 +354,22 @@ function deckMenu(d, missing) {
       toast(`Deleted ${d.name}`, { action: { label: 'Undo', run: () => { restoreRecord(id); location.hash = '#/deck/' + encodeURIComponent(id); } } });
     }
   });
+}
+
+function wantMissing(d, missing) {
+  const list = missing.filter(l => l.info?.key);
+  if (!list.length) return toast('Still getting prices. Try again in a moment.');
+  const ids = [];
+  batch(() => list.forEach(l => ids.push(addWant({ key: l.info.key, game: d.game, name: l.info.name || l.name, image: l.info.image }, { source: `deck:${d.name}` }).id)));
+  toast(`Added ${list.length} cards to your wishlist`, { action: { label: 'Undo', run: () => batch(() => ids.forEach(deleteRecord)) } });
+}
+
+// A copy to try changes on (a budget version, a different build). Not published, no history.
+function duplicateDeck() {
+  const { id: _i, publicId: _p, history: _h, primer: _pr, pinned: _pin, ...rest } = deck();
+  const rec = putRecord('deck', { ...rest, name: `${rest.name} (copy)`, createdAt: new Date().toISOString() });
+  toast('Duplicated. You’re now editing the copy.');
+  location.hash = '#/deck/' + encodeURIComponent(rec.id);
 }
 
 async function publishFlow() {
@@ -443,6 +468,18 @@ function manaHtml(mc, cmc, land) {
   }).join('');
 }
 
+const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+function manaBaseHtml(mb) {
+  if (!mb || !mb.hasCosts || !mb.rows.length) return '';
+  const max = Math.max(1, ...mb.rows.map(r => Math.max(r.sources, r.target)));
+  return `<div class="section-head"><span>Mana base</span><span>${mb.lands} lands</span></div>
+    <div class="mb-rows">${mb.rows.map(r => `<div class="mb-row${r.low ? ' low' : ''}">
+      <i class="ms ms-${r.c.toLowerCase()}"></i>
+      <div class="mb-bar"><span style="width:${(r.sources / max) * 100}%"></span>${r.target ? `<em style="left:${(r.target / max) * 100}%" title="Suggested"></em>` : ''}</div>
+      <div class="mb-txt"><b>${r.sources}</b> source${r.sources === 1 ? '' : 's'} · ${r.symbols} symbol${r.symbols === 1 ? '' : 's'}${r.low ? ` · <span class="warn-text">aim for ~${r.target}</span>` : ''}</div></div>`).join('')}</div>
+    <p class="small muted" style="margin:6px 0 10px">Sources are lands that make that color. The mark shows a suggested count based on how much of the deck needs each color. Mana rocks and dorks help but aren’t counted.</p>`;
+}
+
 // Small always-visible stats: mana curve, average, colors. Tap for the full breakdown.
 function curveStrip(a) {
   const max = Math.max(1, ...a.curve);
@@ -451,7 +488,7 @@ function curveStrip(a) {
     <div class="cs-bars">${a.curve.map((n, i) => `<div><b>${n || ''}</b><i style="height:${Math.max(n ? 3 : 0, (n / max) * 34)}px"></i><span>${i === 7 ? '7+' : i}</span></div>`).join('')}</div>
     <div class="cs-side"><div class="cs-avg"><b class="mono">${a.avgCmc.toFixed(2)}</b><span>avg mana value</span></div>
       <div class="cs-pips">${['W', 'U', 'B', 'R', 'G'].filter(c => a.pips[c]).map(c => `<i class="ms ms-${c.toLowerCase()}" style="flex:${a.pips[c] / pipTotal}"></i>`).join('')}</div>
-      <span class="cs-more">Stats ›</span></div></button>`;
+      <span class="cs-more">${a.manaBase?.low?.length ? `<span class="warn-text">Low ${a.manaBase.low.map(c => COLOR_NAMES[c]).join(', ')} sources</span>` : 'Stats ›'}</span></div></button>`;
 }
 
 function powerCard(a) {
@@ -483,6 +520,7 @@ function openPower(d, a) {
       ${a.mld.length ? `<div class="section-head"><span>Mass land denial</span></div><p style="margin:4px 0 10px">${a.mld.map(esc).join(', ')}</p>` : ''}
       <div class="section-head"><span>Mana curve</span><span>avg ${a.avgCmc.toFixed(2)}</span></div>
       <div class="curve">${a.curve.map((n, i) => `<div>${n || ''}<i style="height:${(n / max) * 70}px"></i>${i === 7 ? '7+' : i}</div>`).join('')}</div>
+      ${manaBaseHtml(a.manaBase)}
       <div class="section-head"><span>Card types</span></div>
       <div class="kv">${Object.entries(a.types).filter(([, n]) => n).map(([t, n]) => `<span>${t}</span><span>${n}</span>`).join('')}</div>
       <div class="section-head"><span>Roles</span></div>

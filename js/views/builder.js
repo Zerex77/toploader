@@ -22,12 +22,18 @@ export function openBuilder({ deck, save }) {
   const ok = t => (t === 'mine' && owned.length) || (t === 'recs' && canSuggest) || t === 'search';
   let tab = ok(remembered) ? remembered : owned.length ? 'mine' : canSuggest ? 'recs' : 'search';
   let results = [], recs = null, q = '', mq = '';
+  let recsMine = !!state.settings.recsMine;
+  const sf = { type: '', mv: '', own: false };
   const mf = { fits: !!identity, notIn: true, type: 'All' };
   let filled = false;
 
   const m = modal(`<h3>Add cards <button class="btn sm" data-close>Done</button></h3>
     <div class="seg" id="b-tab" style="margin-bottom:10px">${canSuggest ? '<button data-t="recs">Suggested</button>' : ''}<button data-t="mine">Your cards</button><button data-t="search">Search</button></div>
-    <div id="b-search" class="search" hidden>${searchIcon}<input class="input" type="search" id="b-q" placeholder="${d0.game === 'mtg' ? (identity ? 'Search cards in your commander’s colors' : 'Search Magic cards') : 'Search Pokémon cards'}" enterkeyhint="search" autocomplete="off"></div>
+    <div id="b-search" hidden>
+      <div class="search">${searchIcon}<input class="input" type="search" id="b-q" placeholder="${d0.game === 'mtg' ? (identity ? 'Search cards in your commander’s colors' : 'Search Magic cards') : 'Search Pokémon cards'}" enterkeyhint="search" autocomplete="off"></div>
+      ${d0.game === 'mtg' ? `<div class="pills pr-chips b-mf" id="b-sf" style="margin-top:10px"></div>` : ''}
+    </div>
+    <div id="b-rf" class="pills pr-chips b-mf" hidden style="margin-bottom:8px"></div>
     <div id="b-mine" hidden>
       <div class="search">${searchIcon}<input class="input" type="search" id="b-mq" placeholder="Filter your cards" enterkeyhint="search" autocomplete="off"></div>
       <div class="pills pr-chips b-mf" id="b-mf" style="margin-top:10px"></div>
@@ -59,8 +65,13 @@ export function openBuilder({ deck, save }) {
     }
     if (tab !== 'recs') return;
     const have = new Set(deck().cards.filter(c => c.board !== 'maybe').map(c => norm(c.name)));
-    const list = recs.filter(r => !have.has(norm(r.name)));
-    if (!list.length) { out.innerHTML = '<p class="small muted">No suggestions for this commander right now.</p>'; return; }
+    const all = recs.filter(r => !have.has(norm(r.name)));
+    const mineN = all.filter(r => ownIdx.get(norm(r.name))).length;
+    const rf = m.el.querySelector('#b-rf');
+    rf.hidden = !all.length;
+    rf.innerHTML = `<button type="button" data-rf="0" class="${recsMine ? '' : 'on'}">All suggestions<small>${all.length}</small></button><button type="button" data-rf="1" class="${recsMine ? 'on' : ''}" ${mineN ? '' : 'disabled'}>In your collection<small>${mineN}</small></button>`;
+    const list = recsMine ? all.filter(r => ownIdx.get(norm(r.name))) : all;
+    if (!list.length) { out.innerHTML = `<p class="small muted">${recsMine ? 'None of the suggestions are in your collection.' : 'No suggestions for this commander right now.'}</p>`; return; }
     const groups = new Map();
     for (const r of list) { if (!groups.has(r.cat)) groups.set(r.cat, []); groups.get(r.cat).push(r); }
     out.innerHTML = [...groups].map(([cat, rs]) => `<h4 class="b-cat">${esc(cat)}</h4><div class="list">${rs.slice(0, 12).map(r => row({
@@ -70,15 +81,35 @@ export function openBuilder({ deck, save }) {
     })).join('')}</div>`).join('');
   }
 
+  const SF_TYPES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Land'];
+  const SF_MV = [['0-1', 'mv<=1'], ['2', 'mv=2'], ['3', 'mv=3'], ['4', 'mv=4'], ['5', 'mv=5'], ['6+', 'mv>=6']];
+  function drawSf() {
+    const box = m.el.querySelector('#b-sf'); if (!box) return;
+    box.innerHTML = `<button type="button" data-own="1" class="${sf.own ? 'on' : ''}" aria-pressed="${sf.own}">I own it</button>`
+      + SF_TYPES.map(t => `<button type="button" data-st="${t}" class="${sf.type === t ? 'on' : ''}">${t}</button>`).join('')
+      + '<span class="b-sep" aria-hidden="true"></span>'
+      + SF_MV.map(([l, v]) => `<button type="button" data-mv="${v}" class="${sf.mv === v ? 'on' : ''}" aria-label="Mana value ${l}">${l}</button>`).join('');
+  }
+  m.el.querySelector('#b-sf')?.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.own) sf.own = !sf.own;
+    else if (b.dataset.st) sf.type = sf.type === b.dataset.st ? '' : b.dataset.st;
+    else if (b.dataset.mv) sf.mv = sf.mv === b.dataset.mv ? '' : b.dataset.mv;
+    drawSf(); runSearch();
+  });
   const runSearch = debounce(async () => {
-    if (q.trim().length < 2) { out.innerHTML = '<p class="small muted">Type a card name, or Scryfall search like “t:goblin cmc<=3”.</p>'; return; }
+    const extra = d0.game === 'mtg' ? [sf.type && `t:${sf.type.toLowerCase()}`, sf.mv].filter(Boolean).join(' ') : '';
+    const text = [q.trim(), extra].filter(Boolean).join(' ');
+    if (text.length < 2) { out.innerHTML = `<p class="small muted">${d0.game === 'mtg' ? 'Type a card name or tap a type or mana value. Scryfall search works too, like “t:goblin o:haste”.' : 'Type a card name.'}</p>`; return; }
     out.innerHTML = '<div class="skeleton" style="height:64px"></div>';
-    const mine = q;
+    const mine = text;
     try {
-      results = d0.game === 'mtg' ? await searchForDeck(q, { identity }) : await searchPokemon(q, { limit: 30 });
+      results = d0.game === 'mtg' ? await searchForDeck(text, { identity }) : await searchPokemon(q, { limit: 30 });
     } catch { results = []; }
-    if (mine !== q || tab !== 'search') return;
-    if (!results.length) { out.innerHTML = `<p class="small muted">No cards match “${esc(q)}”${identity ? ' in your commander’s colors' : ''}.</p>`; return; }
+    const now = [q.trim(), d0.game === 'mtg' ? [sf.type && `t:${sf.type.toLowerCase()}`, sf.mv].filter(Boolean).join(' ') : ''].filter(Boolean).join(' ');
+    if (mine !== now || tab !== 'search') return;
+    if (sf.own) results = results.filter(c => ownIdx.get(norm(c.name)));
+    if (!results.length) { out.innerHTML = `<p class="small muted">No cards match${q.trim() ? ` “${esc(q)}”` : ''}${sf.own ? ' in your collection' : ''}${identity ? ' in your commander’s colors' : ''}.</p>`; return; }
     out.innerHTML = `<div class="list">${results.map(c => {
       const p = Math.min(...(c.variants || []).map(v => v.market).filter(v => v != null));
       return row({ name: c.name, img: c.image, sub: esc(c.game === 'mtg' ? (c.type || '').split(' — ')[0] : [c.set, c.number && '#' + c.number].filter(Boolean).join(' · ')), price: isFinite(p) ? p : null });
@@ -136,6 +167,10 @@ export function openBuilder({ deck, save }) {
       fillOwnedDetails(owned, cacheCard).then(changed => { if (changed) { owned = ownedCards(d0.game); if (tab === 'mine') drawMine(); } });
     }
   }
+  m.el.querySelector('#b-rf').addEventListener('click', e => {
+    const b = e.target.closest('[data-rf]'); if (!b || b.disabled) return;
+    recsMine = b.dataset.rf === '1'; state.settings.recsMine = recsMine; saveState(); drawRecs();
+  });
   m.el.querySelector('#b-mf').addEventListener('click', e => {
     const f = e.target.closest('[data-mf]'), t = e.target.closest('[data-mt]');
     if (f) mf[f.dataset.mf] = !mf[f.dataset.mf];
@@ -150,6 +185,8 @@ export function openBuilder({ deck, save }) {
     m.el.querySelectorAll('#b-tab button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
     m.el.querySelector('#b-search').hidden = t !== 'search';
     m.el.querySelector('#b-mine').hidden = t !== 'mine';
+    m.el.querySelector('#b-rf').hidden = t !== 'recs';
+    if (t === 'search') drawSf();
     if (state.settings.builderTab !== t) { state.settings.builderTab = t; saveState(); }
     if (t === 'recs') drawRecs();
     else if (t === 'mine') drawMine();

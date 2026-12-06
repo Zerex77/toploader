@@ -38,7 +38,7 @@ modeSwitch?.addEventListener('click', e => {
   const name = (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
   setTimeout(() => {
     view.classList.remove('mode-swap');
-    if (['home', 'collection', 'decks', 'news', 'scan', 'wishlist', 'sets'].includes(name)) route();
+    if (['home', 'collection', 'decks', 'news', 'scan', 'wishlist', 'sets', 'sealed'].includes(name)) route();
     else location.hash = '#/home';
   }, 160);
 });
@@ -52,6 +52,7 @@ const routes = {
   deck: () => import('./views/deck.js'),
   news: () => import('./views/news.js'),
   wishlist: () => import('./views/wishlist.js'),
+  sealed: () => import('./views/sealed.js'),
   sets: () => import('./views/sets.js'),
   set: () => import('./views/set.js'),
   shared: () => import('./views/shared.js'),
@@ -83,7 +84,7 @@ async function route() {
   // Sheets belong to the screen that opened them.
   $('#modal-root').replaceChildren();
   document.body.classList.remove('sheet-open');
-  const tab = { card: 'collection', deck: 'decks', shared: 'decks', wishlist: 'collection', sets: activeGame() === 'pokemon' ? 'decks' : 'collection', set: activeGame() === 'pokemon' ? 'decks' : 'collection' }[name] || name;
+  const tab = { card: 'collection', deck: 'decks', shared: 'decks', wishlist: 'collection', sealed: 'collection', sets: activeGame() === 'pokemon' ? 'decks' : 'collection', set: activeGame() === 'pokemon' ? 'decks' : 'collection' }[name] || name;
   $$('.tabbar a').forEach(a => {
     const on = a.dataset.tab === tab;
     a.classList.toggle('active', on);

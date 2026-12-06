@@ -3,7 +3,7 @@ import { gameOn, activeGame } from '../config.js';
 import { analyzeMtg, deckHash } from '../power.js';
 import { esc, money, modal, toast, errorState, searchIcon, debounce } from '../ui.js';
 import { searchCommanders, edhrecSlug } from '../api/mtg.js';
-import { decks, putRecord, deleteRecord, restoreRecord, cacheCard } from '../store.js';
+import { decks, putRecord, deleteRecord, restoreRecord, cacheCard, getRecord, state, save as saveState } from '../store.js';
 import { ownedCards, fillOwnedDetails, infoFor, printFromItem, queueBuilder } from '../deckops.js';
 import { norm } from '../decklist.js';
 import { swipeRow, swipeToDelete } from '../swipe.js';
@@ -119,23 +119,54 @@ async function findDecks(text) {
 
 export function refresh() { if (root?.isConnected) drawMine(); }
 
+let folderFilter = '';
+const DECK_SORTS = [['recent', 'Recently edited'], ['name', 'Name'], ['complete', 'Most complete'], ['value', 'Value']];
 function drawMine() {
-  const list = decks().sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
+  const all = decks().filter(d => gameOn(d.game) || !['mtg', 'pokemon'].includes(d.game));
   const box = root.querySelector('#d-mine');
-  if (!list.length) {
+  if (!all.length) {
     box.innerHTML = '<div class="empty"><b>No decks yet</b>Tap + New deck to build one from cards you own, paste a list, import a Moxfield or Archidekt link, or start from a popular deck below.</div>';
     return;
   }
-  box.innerHTML = `<div class="list">${list.map(d => {
-    const cv = coverage(d);
+  const sortBy = state.settings.deckListSort || 'recent';
+  const folders = [...new Set(all.map(d => d.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  if (folderFilter && folderFilter !== '-' && !folders.includes(folderFilter)) folderFilter = '';
+  const covs = new Map(all.map(d => [d.id, coverage(d)]));
+  const time = d => d.updatedAt || d.createdAt || '';
+  const list = all.filter(d => !folderFilter || (folderFilter === '-' ? !d.folder : d.folder === folderFilter)).sort((a, b) =>
+    (!!b.pinned - !!a.pinned)
+    || (sortBy === 'name' ? (a.name || '').localeCompare(b.name || '')
+      : sortBy === 'complete' ? covs.get(b.id).pct - covs.get(a.id).pct
+      : sortBy === 'value' ? covs.get(b.id).fullCost - covs.get(a.id).fullCost
+      : time(b).localeCompare(time(a))));
+  const tools = all.length > 2 || folders.length ? `<div class="row deck-list-tools">
+      <span class="small muted">${all.length} deck${all.length === 1 ? '' : 's'}</span><span class="spacer"></span>
+      <label class="mini-select"><span class="sr-only">Sort decks</span><select id="d-sort">${DECK_SORTS.map(([k, l]) => `<option value="${k}" ${sortBy === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    </div>
+    ${folders.length ? `<div class="pills pr-chips deck-folders" id="d-folders">${[['', 'All'], ...folders.map(f => [f, f]), ['-', 'No folder']].map(([k, l]) => `<button type="button" data-f="${esc(k)}" class="${folderFilter === k ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>` : ''}` : '';
+  box.innerHTML = `${tools}<div class="list">${list.map(d => {
+    const cv = covs.get(d.id);
     return swipeRow(esc(d.id), `<a class="li" href="#/deck/${encodeURIComponent(d.id)}">
       ${d.image ? `<img class="thumb" src="${esc(d.image)}" alt="">` : ''}
-      <div class="grow"><div class="t">${esc(d.name)}</div>
-        <div class="s">${d.game === 'mtg' && d.priced && d.sb?.hash === deckHash(d) ? `B${analyzeMtg(d, d.sb).bracket} · ` : d.game === 'pokemon' ? 'Pokémon · ' : 'MTG · '}${cv.have}/${cv.total} owned${d.priced ? ` · ${money(cv.missingCost)} to finish` : ''}</div>
+      <div class="grow"><div class="t">${d.pinned ? '<span class="pin" aria-label="Pinned">📌</span> ' : ''}${esc(d.name)}</div>
+        <div class="s">${d.folder && !folderFilter ? `${esc(d.folder)} · ` : ''}${d.game === 'mtg' && d.priced && d.sb?.hash === deckHash(d) ? `B${analyzeMtg(d, d.sb).bracket} · ` : d.game === 'pokemon' ? 'Pokémon · ' : 'MTG · '}${cv.have}/${cv.total} owned${d.priced ? ` · ${money(cv.missingCost)} to finish` : ''}</div>
         <div class="progress" style="margin-top:6px"><i style="width:${(cv.pct * 100).toFixed(0)}%"></i></div></div>
       <div class="v">${(cv.pct * 100).toFixed(0)}%</div></a>`);
   }).join('')}</div>`;
+  box.querySelector('#d-sort')?.addEventListener('change', e => { state.settings.deckListSort = e.target.value; saveState(); drawMine(); });
+  box.querySelector('#d-folders')?.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { folderFilter = b.dataset.f; drawMine(); } });
   swipeToDelete(box, removeDeck);
+}
+
+// Pick or make a folder for a deck. done('') removes it from its folder.
+export function pickFolder(d, done) {
+  const folders = [...new Set(decks().map(x => x.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const m = modal(`<h3>Folder for ${esc(d.name)} <button class="btn sm" data-close>Cancel</button></h3>
+    ${folders.length ? `<div class="list">${folders.map(f => `<button class="li" data-f="${esc(f)}" style="width:100%;text-align:left;background:none;border-left:0;border-right:0;border-top:0;color:inherit;font:inherit"><div class="grow"><div class="t">${esc(f)}</div></div>${d.folder === f ? '<span class="v">✓</span>' : ''}</button>`).join('')}</div>` : ''}
+    <form id="pf-new" class="row" style="margin-top:12px;gap:8px"><input class="input" id="pf-name" maxlength="32" placeholder="New folder, e.g. Built, Ideas, Lent out" autocomplete="off"><button class="btn primary">Add</button></form>
+    ${d.folder ? '<button class="btn block" data-f="" style="margin-top:10px">Take it out of its folder</button>' : ''}`);
+  m.el.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; m.close(); done(b.dataset.f); });
+  m.el.querySelector('#pf-new').addEventListener('submit', e => { e.preventDefault(); const v = m.el.querySelector('#pf-name').value.trim(); if (!v) return; m.close(); done(v); });
 }
 
 // Swipe-deleted decks can come back with Undo.

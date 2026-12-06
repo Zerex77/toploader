@@ -51,6 +51,7 @@ export function analyzeMtg(d, sb) {
     for (const c of l.info.ci || []) if (pips[c] != null && l.board !== 'commander') pips[c] += l.qty;
   }
   const avgCmc = spells ? cmcSum / spells : 0;
+  const manaBase = manaBaseOf(lines);
 
   // Legality (Commander)
   const checks = [];
@@ -108,7 +109,7 @@ export function analyzeMtg(d, sb) {
   p = Math.round(p * 2) / 2;
 
   return {
-    game: 'mtg', total, known: known.length, lines: lines.length, curve, types, roles, pips, avgCmc, checks,
+    game: 'mtg', total, known: known.length, lines: lines.length, curve, types, roles, pips, avgCmc, checks, manaBase,
     legal: checks.every(c => c.ok), bracket, bracketName: BRACKETS[bracket], power: p, why,
     gameChangers: [...gcNames], mld, extra, combos, pending: !sb,
   };
@@ -169,4 +170,42 @@ export function analyzePokemon(d, meta) {
     game: 'pokemon', total, pokes, trainers, energy, split, basics, engine, checks, legal: checks.every(c => c.ok),
     tier, archetype: match, power, pending: meta == null,
   };
+}
+
+// Colored mana symbols your spells need vs lands that make each color.
+// Basic lands count by name; other lands by the colors Scryfall says they produce.
+const BASIC_COLOR = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R', forest: 'G', wastes: 'C' };
+export function manaBaseOf(lines) {
+  const C = ['W', 'U', 'B', 'R', 'G'];
+  const sym = Object.fromEntries(C.map(c => [c, 0]));
+  const src = Object.fromEntries(C.map(c => [c, 0]));
+  let lands = 0, hasCosts = false;
+  for (const l of lines) {
+    const t = l.info?.t || '';
+    const nm = l.name.toLowerCase().replace(/^snow-covered /, '');
+    const isLand = BASIC_COLOR[nm] || (/\bLand\b/.test(t) && !/^(Instant|Sorcery)/.test(t));
+    if (isLand) {
+      lands += l.qty;
+      const made = BASIC_COLOR[nm] ? [BASIC_COLOR[nm]] : (l.info?.pm || []);
+      for (const c of new Set(made)) if (src[c] != null) src[c] += l.qty;
+      continue;
+    }
+    const mc = l.info?.mc;
+    if (mc) {
+      hasCosts = true;
+      for (const m of mc.split(' // ')[0].match(/\{[^}]+\}/g) || []) {
+        const parts = m.slice(1, -1).toUpperCase().split('/').filter(x => C.includes(x));
+        for (const c of parts) sym[c] += l.qty / parts.length;
+      }
+    }
+  }
+  const symTotal = C.reduce((t, c) => t + sym[c], 0);
+  const rows = C.filter(c => sym[c] > 0 || src[c] > 0).map(c => {
+    const share = symTotal ? sym[c] / symTotal : 0;
+    // Aim for sources in proportion to symbols, and at least a third of your lands for any color you use.
+    const target = sym[c] > 0 ? Math.max(Math.round(lands * share), Math.ceil(lands / 3)) : 0;
+    const low = sym[c] > 0 && src[c] < target - 2;
+    return { c, symbols: Math.round(sym[c]), sources: src[c], target, low, share };
+  });
+  return { rows, lands, hasCosts, low: rows.filter(r => r.low).map(r => r.c) };
 }

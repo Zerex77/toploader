@@ -3,6 +3,7 @@
 //   kind 'item' → a card in the collection
 //   kind 'deck' → a saved deck
 //   kind 'snap' → a daily portfolio value snapshot (id = snap-YYYY-MM-DD)
+//   kind 'sealed' → sealed product (booster box, ETB…) with a value you enter
 // Records sync to the `toploader_records` table. Card data/prices are a local cache.
 import { gameOn } from './config.js';
 import { getClient, getUser } from './supa.js';
@@ -150,14 +151,16 @@ export const isWanted = key => !!wantFor(key);
 export function addItem(card, opts = {}) {
   // Merge with an identical existing entry (same printing, finish, condition, grade, binder).
   const finish = opts.finish || defaultFinish(card);
-  const match = items().find(i => i.key === card.key && i.finish === finish && (i.condition || 'NM') === (opts.condition || 'NM') && (i.grade || '') === (opts.grade || '') && (i.binder || '') === (opts.binder || ''));
+  const match = items().find(i => i.key === card.key && i.finish === finish && (i.condition || 'NM') === (opts.condition || 'NM') && (i.grade || '') === (opts.grade || '') && (i.binder || '') === (opts.binder || '')
+    && (i.lang || '') === (opts.lang || '') && !!i.signed === !!opts.signed && !!i.altered === !!opts.altered);
   cacheCard(card);
-  if (match) return putRecord('item', { ...match, qty: (match.qty || 1) + (opts.qty || 1) }, match.id);
+  if (match) return putRecord('item', { ...match, qty: (match.qty || 1) + (opts.qty || 1), ...(opts.trade ? { trade: true } : {}) }, match.id);
   return putRecord('item', {
     key: card.key, game: card.game, cardId: card.id, name: card.name, set: card.set, setCode: card.setCode,
     number: card.number, rarity: card.rarity, image: card.image, finish,
     condition: opts.condition || 'NM', grade: opts.grade || '', qty: opts.qty || 1,
     paid: opts.paid ?? null, value: opts.value ?? null, binder: opts.binder || '', notes: opts.notes || '',
+    ...(opts.trade ? { trade: true } : {}), ...(opts.lang ? { lang: opts.lang } : {}), ...(opts.signed ? { signed: true } : {}), ...(opts.altered ? { altered: true } : {}),
     addedAt: new Date().toISOString(),
   });
 }
@@ -264,7 +267,14 @@ export function portfolio() {
     if (i.game === 'pokemon') poke += t; else mtg += t;
     if (i.paid != null && i.paid !== '') cost += Number(i.paid) * (i.qty || 1);
   }
-  return { total, poke, mtg, cost, count, priced, unique: its.length };
+  // Sealed product you're tracking counts toward the total at the value you entered.
+  let sealed = 0;
+  for (const x of records('sealed').map(r => r.data).filter(x => gameOn(x.game))) {
+    sealed += (x.value ?? x.paid ?? 0) * (x.qty || 1);
+    if (x.paid != null) cost += Number(x.paid) * (x.qty || 1);
+  }
+  total += sealed;
+  return { total, poke, mtg, cost, count, priced, unique: its.length, sealed };
 }
 
 // One snapshot per day of total value → powers the portfolio chart.

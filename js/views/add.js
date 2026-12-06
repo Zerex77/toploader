@@ -5,6 +5,7 @@ import { addItem, putRecord, deleteRecord, restoreRecord, items, priceFor, condP
 import { searchCards, finishLabel } from '../api/cards.js';
 
 const CONDITIONS = ['NM', 'LP', 'MP', 'HP', 'DMG'];
+export const LANGS = [['', 'English'], ['ja', 'Japanese'], ['zh', 'Chinese'], ['ko', 'Korean'], ['de', 'German'], ['fr', 'French'], ['it', 'Italian'], ['es', 'Spanish'], ['pt', 'Portuguese'], ['ru', 'Russian']];
 const GRADES = ['', 'PSA 10', 'PSA 9', 'PSA 8', 'PSA 7', 'BGS 10', 'BGS 9.5', 'BGS 9', 'CGC 10', 'CGC 9.5', 'CGC 9', 'TAG 10', 'SGC 10', 'Other'];
 
 export const binders = () => [...new Set(items().map(i => i.binder).filter(Boolean))].sort();
@@ -108,7 +109,7 @@ function itemForm(c, it = {}) {
   const variants = c.variants?.length ? c.variants : [{ finish: it.finish || 'normal', label: finishLabel(c.game, it.finish || 'normal'), market: null }];
   const finish = it.finish || defaultFinish(c) || variants[0].finish;
   const cond = it.condition || 'NM';
-  const extra = !!(it.grade || it.paid != null || it.value != null || it.notes || (it.id && it.binder));
+  const extra = !!(it.grade || it.paid != null || it.value != null || it.notes || (it.id && it.binder) || it.lang || it.signed || it.altered);
   return `
     <div class="row" style="align-items:center;gap:14px">
       <img src="${esc(c.image || it.image || '')}" alt="" style="width:84px;border-radius:6px">
@@ -128,7 +129,8 @@ function itemForm(c, it = {}) {
       <div class="field"><span>Condition</span><input type="hidden" id="f-cond" value="${cond}"><div class="pills tight" id="f-cond-pills" role="radiogroup" aria-label="Condition">
         ${CONDITIONS.map(x => `<button type="button" role="radio" aria-checked="${x === cond}" class="${x === cond ? 'on' : ''}" data-c="${x}" title="${COND_NAMES[x]}">${x}</button>`).join('')}</div></div>
     </div>
-    <details class="more" ${extra ? 'open' : ''}><summary>More details <span class="muted">grade, price paid, binder, notes</span></summary>
+    <label class="switch-row trade-row"><span><b>For trade</b><small>Shows on your trade list for friends</small></span><input type="checkbox" id="f-trade" ${it.trade ? 'checked' : ''}><i aria-hidden="true"></i></label>
+    <details class="more" ${extra ? 'open' : ''}><summary>More details <span class="muted">grade, language, price paid, binder, notes</span></summary>
       <div class="two">
         <label class="field"><span>Graded</span><select class="input" id="f-grade">${GRADES.map(g => `<option value="${g}" ${g === (it.grade || '') ? 'selected' : ''}>${g || 'Raw (ungraded)'}</option>`).join('')}</select></label>
         <label class="field"><span>Price paid (each)</span><input class="input" id="f-paid" type="number" step="0.01" inputmode="decimal" placeholder="Optional" value="${it.paid ?? ''}"></label>
@@ -137,6 +139,12 @@ function itemForm(c, it = {}) {
       <p class="small muted" id="f-grade-note" style="margin:-4px 2px 8px">Market prices are for raw cards, so enter what this slab sells for.</p>
       <label class="field"><span>Binder</span><input class="input" id="f-binder" list="binder-list" placeholder="e.g. Trade binder" value="${esc(it.binder ?? (it.id ? '' : (state.settings.lastAdd?.binder || '')))}">
         <datalist id="binder-list">${binders().map(b => `<option value="${esc(b)}">`).join('')}</datalist></label>
+      <div class="two">
+        <label class="field"><span>Language</span><select class="input" id="f-lang">${LANGS.map(([k, l]) => `<option value="${k}" ${k === (it.lang || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <div class="field"><span>Special</span><div class="pills tight" id="f-special">
+          <button type="button" data-s="signed" aria-pressed="${!!it.signed}" class="${it.signed ? 'on' : ''}">Signed</button>
+          <button type="button" data-s="altered" aria-pressed="${!!it.altered}" class="${it.altered ? 'on' : ''}">Altered</button></div></div>
+      </div>
       <label class="field"><span>Notes</span><input class="input" id="f-notes" value="${esc(it.notes || '')}"></label>
     </details>`;
 }
@@ -148,6 +156,8 @@ function readForm(el) {
     finish: v('#f-finish'), qty: Math.max(1, parseInt(v('#f-qty'), 10) || 1), condition: v('#f-cond'),
     grade: v('#f-grade'), paid: numOrNull(v('#f-paid')), value: numOrNull(v('#f-value')),
     binder: v('#f-binder').trim(), notes: v('#f-notes').trim(),
+    trade: el.querySelector('#f-trade').checked, lang: v('#f-lang'),
+    signed: el.querySelector('[data-s="signed"]').classList.contains('on'), altered: el.querySelector('[data-s="altered"]').classList.contains('on'),
   };
 }
 
@@ -168,6 +178,10 @@ function wireForm(el, c) {
     el.querySelector(input).value = b.dataset[attr];
     box.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
     upd();
+  });
+  el.querySelector('#f-special')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-s]'); if (!b) return;
+    const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
   });
   pills(el.querySelector('#f-finish-pills'), '#f-finish', 'f');
   pills(el.querySelector('#f-cond-pills'), '#f-cond', 'c');

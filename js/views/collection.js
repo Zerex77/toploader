@@ -14,8 +14,14 @@ import { reduced } from '../motion.js';
 import { pokemonByIds } from '../api/pokemon.js';
 import { openAddSheet } from './add.js';
 import { openWantSheet } from './want.js';
+import { deckUsage, norm } from '../decklist.js';
+import { putRecord, deleteRecord, restoreRecord, batch, cacheCard } from '../store.js';
+import { ownedCards, fillOwnedDetails } from '../deckops.js';
+import { LANGS } from './add.js';
 
 let root, q = '', binder = '';
+let selecting = false;
+const sel = new Set();
 // Big binders render in chunks as you scroll; `shown` survives navigation so Back restores your place.
 const CHUNK = 80;
 let shown = CHUNK, io = null, lastKey = '', setIo = null;
@@ -29,7 +35,7 @@ export async function onPull() {
   const { toast } = await import('../ui.js');
   try { const n = await refreshPrices(); toast(`Prices updated for ${n} cards`); } catch { toast("Couldn't update prices. Try again in a moment."); }
 }
-export function leave() { io?.disconnect(); io = null; setIo?.disconnect(); setIo = null; }
+export function leave() { io?.disconnect(); io = null; setIo?.disconnect(); setIo = null; selecting = false; sel.clear(); document.querySelector('#c-selbar')?.remove(); }
 
 export function render(el) {
   root = el;
@@ -46,6 +52,13 @@ export function render(el) {
       </select>
       <div class="seg" id="c-view">${viewOptions().map(([v, l]) => `<button data-v="${v}" class="${view() === v ? 'on' : ''}">${l}</button>`).join('')}</div>
     </div>
+    <div class="row c-tools">
+      <button class="btn sm" id="c-filter">Filters<span class="cnt" id="c-fcount"></span></button>
+      <button class="btn sm" id="c-select">Select</button>
+      <span class="spacer"></span>
+      <div class="seg sm" id="c-size" role="group" aria-label="Card size" ${view() === 'grid' ? '' : 'hidden'}>${[[2, 'L'], [3, 'M'], [4, 'S']].map(([n, l]) => `<button data-n="${n}" aria-label="${n} per row" class="${(st.density || 2) === n ? 'on' : ''}">${l}</button>`).join('')}</div>
+    </div>
+    <div class="chips" id="c-active"></div>
     <div class="chips" id="c-binders"></div>
     <div id="c-out" style="margin-top:12px"></div>
     <div class="row" style="justify-content:center;margin-top:20px"><button class="btn sm" id="c-csv">Export CSV</button></div>`;
@@ -57,6 +70,20 @@ export function render(el) {
   root.querySelector('#c-sort').onchange = e => { st.sort = e.target.value; save(); draw(); };
   root.querySelector('#c-binders').onclick = e => { const b = e.target.closest('button[data-b]'); if (!b) return; binder = binder === b.dataset.b ? '' : b.dataset.b; draw(); };
   root.querySelector('#c-csv').onclick = exportCsv;
+  root.querySelector('#c-filter').onclick = openFilters;
+  root.querySelector('#c-select').onclick = () => { selecting = !selecting; sel.clear(); draw(); };
+  root.querySelector('#c-size').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; st.density = Number(b.dataset.n); save(); root.querySelectorAll('#c-size button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
+  root.querySelector('#c-active').onclick = e => { const b = e.target.closest('[data-clear]'); if (!b) return; clearFilter(b.dataset.clear); draw(); };
+  root.querySelector('#c-out').addEventListener('click', e => {
+    if (!selecting) return;
+    const a = e.target.closest('[data-item]'); if (!a) return;
+    e.preventDefault();
+    const id = a.dataset.item;
+    if (sel.has(id)) sel.delete(id); else sel.add(id);
+    a.classList.toggle('picked', sel.has(id));
+    a.setAttribute('aria-pressed', String(sel.has(id)));
+    drawSelBar();
+  }, true);
   draw();
 }
 
@@ -65,8 +92,11 @@ export function refresh() { if (root?.isConnected) draw(); }
 function filtered() {
   const st = state.settings;
   const t = q.trim().toLowerCase();
+  const f = cf();
+  const info = infoIndex();
+  const use = f.deck ? { mtg: deckUsage('mtg'), pokemon: deckUsage('pokemon') } : null;
   let list = items().filter(i => (st.game === 'all' || i.game === st.game) && (!binder || i.binder === binder) &&
-    (!t || `${i.name} ${i.set} ${i.setCode} ${i.number} ${i.binder}`.toLowerCase().includes(t)));
+    (!t || `${i.name} ${i.set} ${i.setCode} ${i.number} ${i.binder}`.toLowerCase().includes(t)) && passes(i, f, info, use));
   const by = {
     value: (a, b) => (unitValue(b) ?? -1) - (unitValue(a) ?? -1),
     total: (a, b) => itemTotal(b) - itemTotal(a),
@@ -77,8 +107,193 @@ function filtered() {
   return list.sort(by);
 }
 
+/* ---------- filters ---------- */
+const MTG_COLORS = [['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'], ['G', 'Green'], ['C', 'Colorless'], ['M', 'Multicolor']];
+const MTG_TYPES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Land', 'Battle'];
+const POKE_TYPES = ['Pokémon', 'Trainer', 'Energy'];
+const PRICES = [[0, 'Any'], [1, '$1+'], [5, '$5+'], [20, '$20+'], [100, '$100+']];
+const cf = () => (state.settings.cf ||= {});
+const activeCount = f => ['colors', 'types', 'rarity'].reduce((n, k) => n + (f[k]?.length || 0), 0) + ['finish', 'set', 'deck', 'lang'].filter(k => f[k]).length + (f.min ? 1 : 0) + (f.trade ? 1 : 0) + (f.special ? 1 : 0);
+// Card details (colors, type) by printing, falling back to any printing with the same name.
+function infoIndex() {
+  const byName = new Map();
+  for (const c of Object.values(state.cards || {})) if (c?.name && (c.type || c.category)) byName.set(c.game + ':' + norm(c.name), c);
+  return i => card(i.key) || byName.get(i.game + ':' + norm(i.name)) || null;
+}
+const typeOf = c => {
+  if (!c) return null;
+  if (c.game === 'mtg') return MTG_TYPES.find(t => (c.type || '').includes(t)) || null;
+  const cat = String(c.category || c.supertype || '');
+  return /^pok/i.test(cat) ? 'Pokémon' : /^trainer/i.test(cat) ? 'Trainer' : /^energy/i.test(cat) ? 'Energy' : null;
+};
+const isFoil = i => !['nonfoil', 'normal'].includes(i.finish || 'nonfoil');
+function passes(i, f, info, use) {
+  if (f.trade && !i.trade) return false;
+  if (f.finish && (f.finish === 'foil') !== isFoil(i)) return false;
+  if (f.min && (unitValue(i) ?? 0) < f.min) return false;
+  if (f.set && i.setCode !== f.set) return false;
+  if (f.lang && (f.lang === 'other' ? !i.lang : (i.lang || '') !== (f.lang === 'en' ? '' : f.lang))) return false;
+  if (f.special && !(i.signed || i.altered || i.grade)) return false;
+  if (f.rarity?.length && !f.rarity.includes((i.rarity || '').toLowerCase())) return false;
+  if (f.deck) { const inDeck = (use[i.game]?.get(norm(i.name)) || []).length > 0; if ((f.deck === 'in') !== inDeck) return false; }
+  if (f.colors?.length || f.types?.length) {
+    const c = info(i);
+    if (!c) return false;
+    if (f.types?.length && !f.types.includes(typeOf(c))) return false;
+    if (f.colors?.length && i.game === 'mtg') {
+      const ci = c.colors || [];
+      const ok = f.colors.some(x => x === 'C' ? !ci.length : x === 'M' ? ci.length > 1 : ci.includes(x));
+      if (!ok) return false;
+    }
+  }
+  return true;
+}
+function clearFilter(k) {
+  const f = cf();
+  if (k === 'all') { state.settings.cf = {}; save(); return; }
+  const [key, val] = k.split(':');
+  if (Array.isArray(f[key])) f[key] = f[key].filter(x => x !== val); else delete f[key];
+  save();
+}
+function activeChips() {
+  const f = cf(), out = [];
+  const nameOf = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'Colorless', M: 'Multicolor' };
+  for (const c of f.colors || []) out.push([`colors:${c}`, nameOf[c]]);
+  for (const t of f.types || []) out.push([`types:${t}`, t]);
+  for (const r of f.rarity || []) out.push([`rarity:${r}`, r[0].toUpperCase() + r.slice(1)]);
+  if (f.finish) out.push(['finish', f.finish === 'foil' ? 'Foil' : 'Non-foil']);
+  if (f.min) out.push(['min', `$${f.min}+`]);
+  if (f.set) out.push(['set', f.set.toUpperCase()]);
+  if (f.trade) out.push(['trade', 'For trade']);
+  if (f.deck) out.push(['deck', f.deck === 'in' ? 'In a deck' : 'Not in any deck']);
+  if (f.lang) out.push(['lang', f.lang === 'other' ? 'Not English' : (LANGS.find(([k]) => k === f.lang)?.[1] || 'English')]);
+  if (f.special) out.push(['special', 'Graded, signed or altered']);
+  return out;
+}
+
+function openFilters() {
+  const st = state.settings;
+  const game = st.game === 'pokemon' ? 'pokemon' : st.game === 'mtg' ? 'mtg' : (gameOn('mtg') && !gameOn('pokemon') ? 'mtg' : gameOn('pokemon') && !gameOn('mtg') ? 'pokemon' : 'all');
+  const mine = items().filter(i => game === 'all' || i.game === game);
+  const sets = [...new Map(mine.filter(i => i.setCode).map(i => [i.setCode, i.set || i.setCode])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const rarities = [...new Set(mine.map(i => (i.rarity || '').toLowerCase()).filter(Boolean))].sort((a, b) => ['common', 'uncommon', 'rare', 'mythic'].indexOf(a) - ['common', 'uncommon', 'rare', 'mythic'].indexOf(b) || a.localeCompare(b));
+  const m = modal('<div id="cf"></div>');
+  const el = m.el.querySelector('#cf');
+  const f = cf();
+  const chipRow = (key, opts, multi = true) => `<div class="pills pr-chips cf-row" data-key="${key}" data-multi="${multi}">${opts.map(([v, l]) => {
+    const on = multi ? (f[key] || []).includes(v) : f[key] === v || (!f[key] && v === '');
+    return `<button type="button" data-v="${esc(String(v))}" class="${on ? 'on' : ''}" aria-pressed="${on}">${esc(l)}</button>`;
+  }).join('')}</div>`;
+  const drawF = () => {
+    const n = filtered().length;
+    el.innerHTML = `<h3>Filters <button class="btn sm" data-close>Show ${n.toLocaleString()}</button></h3>
+      ${game !== 'pokemon' ? `<h4 class="dc-h">Color${game === 'all' ? ' <small class="muted">(Magic)</small>' : ''}</h4>${chipRow('colors', MTG_COLORS)}` : ''}
+      <h4 class="dc-h">Card type</h4>${chipRow('types', (game === 'mtg' ? MTG_TYPES : game === 'pokemon' ? POKE_TYPES : [...MTG_TYPES, ...POKE_TYPES]).map(t => [t, t]))}
+      ${rarities.length ? `<h4 class="dc-h">Rarity</h4>${chipRow('rarity', rarities.map(r => [r, r[0].toUpperCase() + r.slice(1)]))}` : ''}
+      <h4 class="dc-h">Finish</h4>${chipRow('finish', [['', 'Any'], ['foil', 'Foil'], ['nonfoil', 'Non-foil']], false)}
+      <h4 class="dc-h">Value each</h4>${chipRow('min', PRICES, false)}
+      <h4 class="dc-h">Decks</h4>${chipRow('deck', [['', 'Any'], ['in', 'In a deck'], ['out', 'Not in any deck']], false)}
+      <h4 class="dc-h">Other</h4><div class="pills pr-chips cf-row" data-key="flags">
+        <button type="button" data-flag="trade" class="${f.trade ? 'on' : ''}" aria-pressed="${!!f.trade}">For trade</button>
+        <button type="button" data-flag="special" class="${f.special ? 'on' : ''}" aria-pressed="${!!f.special}">Graded, signed or altered</button></div>
+      <div class="two" style="margin-top:12px">
+        <label class="field"><span>Set</span><select class="input" id="cf-set"><option value="">Any set</option>${sets.map(([c, n]) => `<option value="${esc(c)}" ${f.set === c ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <label class="field"><span>Language</span><select class="input" id="cf-lang"><option value="">Any</option><option value="en" ${f.lang === 'en' ? 'selected' : ''}>English</option><option value="other" ${f.lang === 'other' ? 'selected' : ''}>Not English</option>${LANGS.slice(1).map(([k, l]) => `<option value="${k}" ${f.lang === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      </div>
+      ${activeCount(f) ? '<button class="btn block" id="cf-clear" style="margin-top:8px">Clear all filters</button>' : ''}
+      <p class="small muted" id="cf-note"></p>`;
+  };
+  el.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const row = b.closest('.cf-row');
+    if (b.id === 'cf-clear') { state.settings.cf = {}; save(); Object.keys(f).forEach(k => delete f[k]); drawF(); draw(); return; }
+    if (b.dataset.flag) { f[b.dataset.flag] = !f[b.dataset.flag]; if (!f[b.dataset.flag]) delete f[b.dataset.flag]; }
+    else if (row && b.dataset.v != null) {
+      const key = row.dataset.key, v = key === 'min' ? Number(b.dataset.v) : b.dataset.v;
+      if (row.dataset.multi === 'true') { const arr = f[key] || []; f[key] = arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v]; if (!f[key].length) delete f[key]; }
+      else if (!v) delete f[key]; else f[key] = v;
+    } else return;
+    save(); drawF(); draw();
+  });
+  el.addEventListener('change', e => {
+    if (e.target.id === 'cf-set') { if (e.target.value) f.set = e.target.value; else delete f.set; }
+    if (e.target.id === 'cf-lang') { if (e.target.value) f.lang = e.target.value; else delete f.lang; }
+    save(); drawF(); draw();
+  });
+  drawF();
+  // Color and type need card details; older collections may not have them yet.
+  const need = game !== 'pokemon' && ownedCards('mtg').some(e => !e.card?.type);
+  if (need) {
+    el.querySelector('#cf-note').textContent = 'Getting card details for color and type filters…';
+    fillOwnedDetails(ownedCards('mtg'), cacheCard).finally(() => { if (el.isConnected) { drawF(); draw(); } });
+  }
+}
+
+/* ---------- select many ---------- */
+function drawSelBar() {
+  let bar = document.querySelector('#c-selbar');
+  if (!selecting) { bar?.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'c-selbar'; bar.className = 'selbar'; document.body.appendChild(bar); bar.addEventListener('click', selAction); }
+  const n = sel.size;
+  bar.innerHTML = `<div class="selbar-top"><b>${n ? `${n} selected` : 'Tap cards to select'}</b><span class="spacer"></span><button class="btn sm ghost" data-s="all">Select all ${filtered().length}</button><button class="btn sm" data-s="done">Done</button></div>
+    <div class="selbar-acts">
+      <button class="btn sm" data-s="binder" ${n ? '' : 'disabled'}>Binder</button>
+      <button class="btn sm" data-s="trade" ${n ? '' : 'disabled'}>For trade</button>
+      <button class="btn sm" data-s="cond" ${n ? '' : 'disabled'}>Condition</button>
+      <button class="btn sm danger-text" data-s="delete" ${n ? '' : 'disabled'}>Delete</button></div>`;
+}
+function selAction(e) {
+  const b = e.target.closest('[data-s]'); if (!b || b.disabled) return;
+  const a = b.dataset.s;
+  const chosen = () => items().filter(i => sel.has(i.id));
+  const update = (fn, msg) => {
+    const before = chosen().map(i => ({ ...i }));
+    batch(() => chosen().forEach(i => putRecord('item', fn({ ...i }), i.id)));
+    toast(msg, { action: { label: 'Undo', run: () => batch(() => before.forEach(i => putRecord('item', i, i.id))) } });
+    draw();
+  };
+  if (a === 'done') { selecting = false; sel.clear(); draw(); return; }
+  if (a === 'all') { filtered().forEach(i => sel.add(i.id)); draw(); return; }
+  if (a === 'trade') {
+    const allOn = chosen().every(i => i.trade);
+    return update(i => ({ ...i, trade: !allOn }), allOn ? `Took ${sel.size} off your trade list` : `Marked ${sel.size} for trade`);
+  }
+  if (a === 'delete') {
+    const list = chosen();
+    batch(() => list.forEach(i => deleteRecord(i.id)));
+    sel.clear();
+    toast(`Deleted ${list.length} card${list.length === 1 ? '' : 's'}`, { action: { label: 'Undo', run: () => batch(() => list.forEach(i => restoreRecord(i.id))) } });
+    draw(); return;
+  }
+  if (a === 'binder') {
+    const bs = binders();
+    const m = modal(`<h3>Move ${sel.size} to a binder <button class="btn sm" data-close>Cancel</button></h3>
+      ${bs.length ? `<div class="pills" style="flex-wrap:wrap">${bs.map(x => `<button type="button" data-b="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
+      <form id="sb-new" class="row" style="margin-top:12px;gap:8px"><input class="input" id="sb-name" placeholder="New binder name" autocomplete="off"><button class="btn primary">Move</button></form>
+      <button class="btn block" data-b="" style="margin-top:10px">No binder</button>`);
+    const go = name => { m.close(); update(i => ({ ...i, binder: name }), name ? `Moved ${sel.size} to ${name}` : `Took ${sel.size} out of their binders`); };
+    m.el.addEventListener('click', ev => { const x = ev.target.closest('[data-b]'); if (x) go(x.dataset.b); });
+    m.el.querySelector('#sb-new').addEventListener('submit', ev => { ev.preventDefault(); const v = m.el.querySelector('#sb-name').value.trim(); if (v) go(v); });
+    return;
+  }
+  if (a === 'cond') {
+    const m = modal(`<h3>Condition for ${sel.size} <button class="btn sm" data-close>Cancel</button></h3>
+      <div class="pills">${['NM', 'LP', 'MP', 'HP', 'DMG'].map(x => `<button type="button" data-c="${x}">${x}</button>`).join('')}</div>`);
+    m.el.addEventListener('click', ev => { const x = ev.target.closest('[data-c]'); if (!x) return; m.close(); update(i => ({ ...i, condition: x.dataset.c }), `Set ${sel.size} to ${x.dataset.c}`); });
+  }
+}
+
 function draw() {
   const list = filtered();
+  const fN = activeCount(cf());
+  root.querySelector('#c-fcount').textContent = fN ? ` · ${fN}` : '';
+  root.querySelector('#c-filter').classList.toggle('on', !!fN);
+  root.querySelector('#c-select').classList.toggle('on', selecting);
+  root.querySelector('#c-select').textContent = selecting ? 'Selecting' : 'Select';
+  const chips = activeChips();
+  root.querySelector('#c-active').innerHTML = chips.length ? chips.map(([k, l]) => `<button class="chip on" data-clear="${esc(k)}" aria-label="Remove filter ${esc(l)}">${esc(l)} ✕</button>`).join('') + (chips.length > 1 ? '<button class="chip" data-clear="all">Clear all</button>' : '') : '';
+  root.classList.toggle('selecting', selecting);
+  drawSelBar();
   const total = list.reduce((s, i) => s + itemTotal(i), 0);
   const count = list.reduce((s, i) => s + (i.qty || 1), 0);
   root.querySelector('#c-sum').textContent = `${count.toLocaleString()} cards · ${money(total)}${binder ? ` in "${binder}"` : ''}`;
@@ -94,7 +309,7 @@ function draw() {
   }
   if (!list.length) { out.innerHTML = '<div class="empty"><b>Nothing matches</b>Try clearing the filters.</div>'; return; }
   // Reset the window when the filter/sort changes.
-  const key = [q, binder, state.settings.game, state.settings.sort, view()].join('|');
+  const key = [q, binder, state.settings.game, state.settings.sort, view(), JSON.stringify(cf())].join('|');
   if (key !== lastKey) { shown = CHUNK; lastKey = key; }
   const page = list.slice(0, shown);
   const more = list.length > shown;
@@ -108,13 +323,13 @@ function draw() {
     return;
   }
   if (view() === 'list') {
-    out.innerHTML = `<div class="list">${page.map(i => `<a class="li" href="#/card/${encodeURIComponent(i.key)}">
+    out.innerHTML = `<div class="list">${page.map(i => `<a class="li${sel.has(i.id) ? ' picked' : ''}" data-item="${esc(i.id)}" href="#/card/${encodeURIComponent(i.key)}">
       <img class="thumb" loading="lazy" src="${esc(i.image || '')}" alt="">
       <div class="grow"><div class="t">${esc(i.name)}${i.qty > 1 ? ` <span class="muted">×${i.qty}</span>` : ''}</div>
-        <div class="s">${esc(i.set || '')} · #${esc(i.number || '')} · ${esc(finishLabel(i.game, i.finish))}${i.grade ? ' · ' + esc(i.grade) : ''}${i.binder ? ' · ' + esc(i.binder) : ''}</div></div>
+        <div class="s">${esc(i.set || '')} · #${esc(i.number || '')} · ${esc(finishLabel(i.game, i.finish))}${i.grade ? ' · ' + esc(i.grade) : ''}${i.lang ? ' · ' + esc(i.lang.toUpperCase()) : ''}${i.signed ? ' · Signed' : ''}${i.altered ? ' · Altered' : ''}${i.binder ? ' · ' + esc(i.binder) : ''}${i.trade ? ' · <b class="trade-tag">Trade</b>' : ''}</div></div>
       <div class="v">${money(unitValue(i))}${i.qty > 1 ? `<small class="muted">${money(itemTotal(i))} total</small>` : ''}</div></a>`).join('')}</div>`;
   } else {
-    out.innerHTML = `<div class="grid">${page.map(i => tile(i, unitValue(i))).join('')}</div>`;
+    out.innerHTML = `<div class="grid d${state.settings.density || 2}">${page.map(i => tile(i, unitValue(i), sel.has(i.id))).join('')}</div>`;
   }
   io?.disconnect();
   if (more) {

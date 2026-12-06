@@ -2,7 +2,7 @@
 import { esc, money, modal, toast } from '../ui.js';
 import { mtgCollection, mtgPrintings } from '../api/mtg.js';
 import { card as cachedCard } from '../store.js';
-import { norm, isBasic } from '../decklist.js';
+import { norm, isBasic, deckUsage, ownedIndex } from '../decklist.js';
 import { setCommander, unsetCommander, commanders } from '../deckops.js';
 
 export const DEFAULT_TAGS = ['Ramp', 'Card draw', 'Removal', 'Board wipe', 'Tutor', 'Counterspell', 'Protection', 'Recursion', 'Win condition', 'Combo'];
@@ -73,6 +73,7 @@ export function openDeckCard({ deck, save, name, board, big = false }) {
         </div>
       </div>
       ${picking ? printPicker(c) : ''}
+      ${usageHtml(d, name)}
       <h4 class="dc-h">Tags</h4>
       <div class="dc-tags">${tags.map(t => `<button type="button" class="dc-tag${mine.has(t) ? ' on' : ''}" data-tag="${esc(t)}" aria-pressed="${mine.has(t)}">${esc(t)}</button>`).join('')}
         ${newTag ? '<form id="dc-newtag" class="dc-newtag"><input id="dc-tagname" maxlength="24" placeholder="Tag name" autocomplete="off"><button class="btn sm primary">Add</button></form>' : '<button type="button" class="dc-tag add" id="dc-addtag">+ New tag</button>'}</div>
@@ -183,4 +184,19 @@ export function openDeckCard({ deck, save, name, board, big = false }) {
     draw();
   };
   draw();
+}
+
+// Your copies vs the decks that use this card.
+function usageHtml(d, name) {
+  if (isBasic(name) || String(d.id || '').startsWith('preview')) return '';
+  const owned = ownedIndex(d.game).get(norm(name)) || 0;
+  const use = deckUsage(d.game).get(norm(name)) || [];
+  const others = use.filter(x => x.id !== d.id);
+  if (!others.length) return '';
+  const need = use.reduce((t, x) => t + x.qty, 0);
+  const short = owned < need;
+  return `<div class="dc-usage${short ? ' short' : ''}">
+    <b>${short ? `Shared: you own ${owned}, your decks use ${need}` : `You own ${owned}, enough for every deck`}</b>
+    <div class="small">Also in ${others.map(x => `<a href="#/deck/${encodeURIComponent(x.id)}" data-close>${esc(x.name)}</a>${x.qty > 1 ? ` (${x.qty})` : ''}`).join(', ')}</div>
+    ${short ? '<div class="small muted">Move the card between decks when you play, or pick up another copy.</div>' : ''}</div>`;
 }

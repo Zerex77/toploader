@@ -1348,3 +1348,68 @@ html.pt-open, html.pt-open body { overflow: hidden; }
 .dc-head h3 { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .stack-legend { font-size: 12px; color: var(--muted); margin: 4px 2px 0; display: flex; align-items: center; gap: 6px; }
 .stack-legend i { width: 5px; height: 14px; background: var(--down); display: inline-block; border-radius: 1px; }
+
+/* Cards shared between decks */
+.own-dot.shared { background: linear-gradient(90deg, var(--up) 50%, var(--poke) 50%); }
+.tappable-card .need.shared { background: var(--poke); }
+.st-card.is-shared::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--poke); }
+.dc-usage { margin: 12px 0 2px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); font-size: 13.5px; }
+.dc-usage.short { border-color: color-mix(in srgb, var(--poke) 55%, var(--line)); }
+.dc-usage a { color: var(--accent); font-weight: 600; }
+.warn-text { color: var(--poke); }
+.b-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; flex: none; }
+.mb-rows { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 4px; }
+.mb-row { display: grid; grid-template-columns: 18px 1fr; grid-template-areas: "i bar" ". txt"; column-gap: 10px; row-gap: 3px; align-items: center; }
+.mb-row .ms { grid-area: i; }
+.mb-bar { grid-area: bar; position: relative; height: 10px; border-radius: 5px; background: var(--panel-2); border: 1px solid var(--line); }
+.mb-bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--up); }
+.mb-row.low .mb-bar span { background: var(--poke); }
+.mb-bar em { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .7; }
+.mb-txt { grid-area: txt; font-size: 12px; color: var(--text-2); }
+
+/* Compact deck header: box beside the title */
+.dk-hero { display: grid; grid-template-columns: 128px 1fr; gap: 14px; align-items: center; margin-top: 6px; }
+.dk-hero .showcase { margin: 0; padding: 12px 0 0; background: none; }
+.dk-hero .sbox { zoom: .58; }
+.dk-hero .shelf { width: 130px; height: 10px; margin-top: 0; }
+.dk-hero .sbox-hint { font-size: 9px; }
+.dk-hero .deck-title { text-align: left; font-size: 22px; margin: 0; line-height: 1.15; }
+.dk-hero .deck-summary { margin-top: 8px !important; font-size: 14px; }
+.dk-hero .deck-by, .dk-hero .comm-bar { justify-content: flex-start; text-align: left; }
+.hero-info { min-width: 0; }
+.deck-list-tools { gap: 8px; margin: 0 0 10px; align-items: center; }
+.deck-list-tools .pills { flex: 1; min-width: 0; }
+.pin { font-size: 12px; }
+.trade-row { margin: 6px 0 2px; }
+
+/* Collection: filters, select many, card size */
+.c-tools { gap: 8px; margin: 2px 0 8px; align-items: center; }
+.c-tools .btn.on { border-color: var(--accent); color: var(--accent); }
+.c-tools .cnt { font-family: var(--f-mono); }
+#c-active:empty { display: none; }
+#c-active { margin-bottom: 8px; }
+.cf-row { flex-wrap: wrap; }
+.grid.d3 { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.grid.d4 { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.grid.d3 .meta, .grid.d4 .meta { padding: 5px 6px 7px; }
+.grid.d3 .name { font-size: 12px; } .grid.d3 .set { display: none; } .grid.d3 .price { font-size: 12px; margin-top: 2px; }
+.grid.d4 .name, .grid.d4 .set { display: none; } .grid.d4 .price { font-size: 11px; margin-top: 0; }
+.grid.d4 .badge { font-size: 9.5px; padding: 1px 5px; }
+.tile .badge.trade { position: absolute; top: 8px; bottom: auto; left: 8px; right: auto; background: var(--accent); color: #fff; }
+.trade-tag { color: var(--accent); }
+.tile .pick { display: none; }
+.selecting .tile .pick { display: block; position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.35); box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.selecting .tile.picked .pick { background: var(--accent); }
+.selecting .tile.picked .pick::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 14px; font-weight: 800; }
+.selecting .tile.picked { outline: 3px solid var(--accent); outline-offset: -3px; }
+.selecting .li.picked { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.selbar { position: fixed; left: 12px; right: 12px; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 60; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 36px rgba(0,0,0,.35); padding: 10px 12px; max-width: 560px; margin: 0 auto; }
+.selbar-top { display: flex; align-items: center; gap: 8px; }
+.selbar-acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.selbar-acts .btn { justify-content: center; padding-left: 4px; padding-right: 4px; }
+.se-row { width: 100%; text-align: left; background: none; border-left: 0; border-right: 0; border-top: 0; color: inherit; font: inherit; }
+.se-ico { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; font: 700 10px var(--f-mono); letter-spacing: .5px; flex: none; color: #fff; background: linear-gradient(135deg, #2E4A5C, #14232D); }
+.se-ico.pokemon { background: linear-gradient(135deg, #C8932A, #7A5410); }
+.sub .up { color: var(--up); } .sub .down { color: var(--down); }
+.deck-folders { margin: 0 0 10px; }
+.deck-list-tools .mini-select select { max-width: 170px; }

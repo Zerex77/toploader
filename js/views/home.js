@@ -274,10 +274,10 @@ function moverCard({ i, unit, move }) {
     <div class="row"><span class="mono">${money(unit)}</span><span class="delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${pct(Math.abs(move.change)).replace('+', '')}</span></div></a>`;
 }
 
-export function tile(i, unit) {
-  return `<a class="tile" href="#/card/${encodeURIComponent(i.key)}">
+export function tile(i, unit, picked = false) {
+  return `<a class="tile${picked ? ' picked' : ''}" data-item="${esc(i.id || '')}" href="#/card/${encodeURIComponent(i.key)}">
     <div class="img">${i.image ? `<img loading="lazy" src="${esc(i.image)}" alt="${esc(i.name)}">` : ''}</div>
-    ${i.qty > 1 ? `<span class="badge">×${i.qty}</span>` : ''}${i.grade ? `<span class="badge r">${esc(i.grade)}</span>` : ''}
+    ${i.qty > 1 ? `<span class="badge">×${i.qty}</span>` : ''}${i.grade ? `<span class="badge r">${esc(i.grade)}</span>` : ''}${i.trade ? '<span class="badge trade">Trade</span>' : ''}<span class="pick" aria-hidden="true"></span>
     <div class="meta"><div class="name">${esc(i.name)}</div><div class="set">${esc(i.set || '')} · #${esc(i.number || '')}</div>
       <div class="price"><span>${money(unit)}</span></div></div></a>`;
 }

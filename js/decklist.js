@@ -1,5 +1,5 @@
 // Decklist parsing, ownership checks and cost-to-complete pricing.
-import { items } from './store.js';
+import { items, decks } from './store.js';
 import { mtgCollection } from './api/mtg.js';
 import { searchPokemon } from './api/pokemon.js';
 
@@ -55,8 +55,25 @@ export function ownedIndex(game) {
   return idx;
 }
 
+// Which of your decks use each card: name -> [{ id, name, qty }]. Basics and the maybeboard don't count.
+export function deckUsage(game) {
+  const use = new Map();
+  for (const d of decks()) {
+    if (d.game !== game) continue;
+    for (const c of d.cards) {
+      if (c.board === 'maybe' || c.board === 'side' || isBasic(c.name)) continue;
+      const k = norm(c.name), list = use.get(k) || [];
+      const ex = list.find(x => x.id === d.id);
+      if (ex) ex.qty += c.qty; else list.push({ id: d.id, name: d.name || 'Deck', qty: c.qty });
+      use.set(k, list);
+    }
+  }
+  return use;
+}
+
 export function coverage(deck) {
   const own = ownedIndex(deck.game);
+  const use = deckUsage(deck.game);
   const lines = deck.cards.filter(c => c.board !== 'side' && c.board !== 'maybe').map(c => {
     const have = isBasic(c.name) ? c.qty : Math.min(c.qty, own.get(norm(c.name)) || 0);
     // Basic lands are never priced: show their art anyway.
@@ -64,14 +81,20 @@ export function coverage(deck) {
     // A chosen printing (MTG) shows its own art and price.
     const info = c.print ? { ...(base || { name: c.name }), image: c.print.image || base?.image, key: c.print.key || base?.key } : base;
     const unit = c.print?.price ?? base?.price ?? null;
-    return { ...c, have, missing: c.qty - have, unit, info };
+    // Copies your other decks also use. "short" = you own it, but not enough copies for every deck that runs it.
+    const others = isBasic(c.name) ? [] : (use.get(norm(c.name)) || []).filter(x => x.id !== deck.id);
+    const owned = own.get(norm(c.name)) || 0;
+    const needAll = c.qty + others.reduce((t, x) => t + x.qty, 0);
+    const short = have > 0 && others.length > 0 && owned < needAll;
+    return { ...c, have, missing: c.qty - have, unit, info, others, owned, short };
   });
   const total = lines.reduce((s, l) => s + l.qty, 0);
   const have = lines.reduce((s, l) => s + l.have, 0);
   const missingCost = lines.reduce((s, l) => s + (l.missing > 0 && l.unit != null ? l.unit * l.missing : 0), 0);
   const fullCost = lines.reduce((s, l) => s + (l.unit != null ? l.unit * l.qty : 0), 0);
   const unpriced = lines.filter(l => l.missing > 0 && l.unit == null && !isBasic(l.name)).length;
-  return { lines, total, have, pct: total ? have / total : 0, missingCost, fullCost, unpriced };
+  const shared = lines.filter(l => l.short).length;
+  return { lines, total, have, pct: total ? have / total : 0, missingCost, fullCost, unpriced, shared };
 }
 
 // Price every unique card name. Returns {normName: {price, image, key, name}}.
@@ -120,7 +143,7 @@ export function mtgInfo(card) {
   return {
     name: card.name, price: isFinite(price) ? price : null, image: card.image, key: card.key, buy: card.buy?.[0]?.url,
     t: card.type || '', cmc: card.cmcValue ?? card.cmc ?? 0, ci: card.colors || [], gc: !!card.gameChanger, leg: card.cmdLegality || null,
-    mc: card.manaCost || '', roles: roles(card), oid: card.oracleId || null, tk: card.tokens || [], any: /a deck can have any number of cards named/i.test(card.oracle || ''),
+    mc: card.manaCost || '', pm: card.produced || [], roles: roles(card), oid: card.oracleId || null, tk: card.tokens || [], any: /a deck can have any number of cards named/i.test(card.oracle || ''),
   };
 }
 

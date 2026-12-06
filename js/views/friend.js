@@ -56,7 +56,9 @@ async function draw() {
   const mineKeys = new Set(items().map(i => i.key));
   const myWantKeys = new Set(wants().map(w => w.key));
   const canGive = isMe ? [] : theirWants.filter(w => mineKeys.has(w.key));
-  const canGet = isMe ? [] : uniq(its.filter(i => myWantKeys.has(i.key)));
+  const canGet = isMe ? [] : uniq(its.filter(i => myWantKeys.has(i.key))).sort((a, b) => !!b.trade - !!a.trade);
+  const forTrade = uniq(its.filter(i => i.trade));
+  const myTrade = new Set(items().filter(i => i.trade).map(i => i.key));
 
   body.innerHTML = `
     <section class="fp-head">
@@ -75,8 +77,10 @@ async function draw() {
     : isMe ? '<p class="small muted fp-hint">Pin up to 8 favorites here with <b>★ Showcase</b> on any card you own.</p>' : ''}
 
     ${canGive.length || canGet.length ? `<h2>Trade matches</h2>
-      ${canGet.length ? `<div class="fp-tm get"><div class="k">They have ${canGet.length} ${canGet.length === 1 ? 'card' : 'cards'} you want</div><div class="hrow">${canGet.map(mini).join('')}</div></div>` : ''}
-      ${canGive.length ? `<div class="fp-tm give"><div class="k">You have ${canGive.length} ${canGive.length === 1 ? 'card' : 'cards'} they want</div><div class="hrow">${canGive.map(mini).join('')}</div></div>` : ''}` : ''}
+      ${canGet.length ? `<div class="fp-tm get"><div class="k">They have ${canGet.length} ${canGet.length === 1 ? 'card' : 'cards'} you want${canGet.some(i => i.trade) ? ` · ${canGet.filter(i => i.trade).length} up for trade` : ''}</div><div class="hrow">${canGet.map(mini).join('')}</div></div>` : ''}
+      ${canGive.length ? `<div class="fp-tm give"><div class="k">You have ${canGive.length} ${canGive.length === 1 ? 'card' : 'cards'} they want${canGive.some(w => myTrade.has(w.key)) ? ` · ${canGive.filter(w => myTrade.has(w.key)).length} on your trade list` : ''}</div><div class="hrow">${canGive.map(mini).join('')}</div></div>` : ''}` : ''}
+
+    ${forTrade.length ? `<h2>${isMe ? 'Your trade list' : 'Up for trade'} <small>${forTrade.length}</small></h2><div class="hrow">${forTrade.slice(0, 40).map(mini).join('')}</div>` : isMe ? '<p class="small muted fp-hint">Mark cards <b>For trade</b> (on a card, or Select in your collection) and friends see them here.</p>' : ''}
 
     ${g === 'mtg' && decks.length ? `<h2>Decks</h2><div class="list">${decks.map(d => `<button class="li fp-deck" data-deck="${esc(d.id)}">
       ${d.image ? `<img class="thumb" src="${esc(d.image)}" alt="">` : ''}<div class="grow"><div class="t">${esc(d.name)}</div>

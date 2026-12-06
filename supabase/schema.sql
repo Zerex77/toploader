@@ -4,7 +4,7 @@
 create table if not exists public.toploader_records (
   user_id    uuid not null references auth.users(id) on delete cascade,
   id         text not null,
-  kind       text not null check (kind in ('item', 'deck', 'snap', 'want', 'set')),
+  kind       text not null check (kind in ('item', 'deck', 'snap', 'want', 'set', 'sealed')),
   data       jsonb not null,
   updated_at timestamptz not null default now(),
   deleted    boolean not null default false,
