@@ -6,18 +6,23 @@ import { addToDeck, saveDeckRecord, infoFor, printFromItem, countInDeck } from '
 
 export function openToDeck(c, { finish } = {}) {
   const list = () => decks().filter(d => d.game === c.game).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
-  if (!list().length) {
-    const m = modal(`<h3>Add to a deck <button class="btn sm" data-close>Close</button></h3>
-      <p class="muted">You don't have any ${c.game === 'mtg' ? 'Magic' : 'Pokémon'} decks yet. Make one on the Decks tab, then add cards from here or from “Your cards” in the deck builder.</p>
-      <a class="btn primary block" href="#/decks" data-close>Go to Decks</a>`);
-    return m;
-  }
   // If you own this printing, the deck uses your copy's art and price.
   const mine = items().filter(i => i.key === c.key);
   const own = mine.find(i => i.finish === finish) || mine[0] || null;
+  const asCommander = c.game === 'mtg' && (c.isCommander ?? /Legendary.*Creature/i.test(c.type || ''));
   const m = modal(`<h3>Add ${esc(c.name)} to… <button class="btn sm" data-close>Done</button></h3>
+    ${list().length ? '' : `<p class="muted" style="margin-top:0">You don't have any ${c.game === 'mtg' ? 'Magic' : 'Pokémon'} decks yet.</p>`}
     <div class="list" id="td-list"></div>
+    <button class="btn block${list().length ? '' : ' primary'}" id="td-new" style="margin-top:12px">${asCommander ? `New deck with ${esc(c.name)} as commander` : 'New deck with this card'}</button>
     ${c.game === 'mtg' && own ? '<p class="small muted" style="margin-top:8px">Uses your copy’s printing.</p>' : ''}`);
+  m.el.querySelector('#td-new').onclick = async () => {
+    const { startDeck } = await import('./decks.js');
+    const print = c.game === 'mtg' && own ? printFromItem(own) : null;
+    const info = infoFor(c.game, c);
+    m.close();
+    if (asCommander) return startDeck({ name: '', game: 'mtg', commander: { name: c.name, info, print } });
+    startDeck({ name: '', game: c.game, first: { name: c.name, info, print } });
+  };
   const out = m.el.querySelector('#td-list');
   const draw = () => {
     out.innerHTML = list().map(d => {

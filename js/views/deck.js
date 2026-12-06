@@ -14,6 +14,7 @@ import { analyzeMtg, analyzePokemon, fetchBracketData, deckHash } from '../power
 import { getPokemonMeta } from '../api/feeds.js';
 import { openDeckCard, deckTags, autoTag } from './deckcard.js';
 import { withHistory, historyHtml } from '../deckhistory.js';
+import { takeBuilder } from '../deckops.js';
 import { communityReady, publishDeck, unpublishDeck, autoRepublish, getCommunityDeck, likeDeck, commentDeck, deleteComment, renderPrimer } from '../community.js';
 
 let meta = null, analyzing = false;
@@ -27,6 +28,7 @@ export function render(el, param) {
   if (!rec) { root.innerHTML = `${pageHeader('Deck', { back: '#/decks' })}<div class="empty"><b>This deck isn't here</b>${isPreview(id) ? 'Previews last until you close the app. Open it again from Popular decks.' : 'It may have been deleted on another device.'}</div>`; return; }
   comm = null; commFor = null;
   draw();
+  if (takeBuilder(id)) setTimeout(() => root.isConnected && openBuilder({ deck, save }), 250);
   loadComm(rec.data);
   // Older decks were priced before stats existed: price again to get card types, costs and roles.
   const stale = rec.data.priced && Object.values(rec.data.priced).some(x => x && (rec.data.game === 'mtg' ? x.t === undefined : x.cat === undefined));

@@ -85,3 +85,8 @@ export async function fillOwnedDetails(list, cacheCard) {
   for (const c of found) cacheCard(c);
   return found.length > 0;
 }
+
+// Open the Add cards sheet ("Your cards") right after a new deck opens.
+let builderFor = null;
+export const queueBuilder = id => { builderFor = id; };
+export const takeBuilder = id => { if (builderFor !== id) return false; builderFor = null; return true; };

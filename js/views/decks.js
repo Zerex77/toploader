@@ -3,7 +3,9 @@ import { gameOn, activeGame } from '../config.js';
 import { analyzeMtg, deckHash } from '../power.js';
 import { esc, money, modal, toast, errorState, searchIcon, debounce } from '../ui.js';
 import { searchCommanders, edhrecSlug } from '../api/mtg.js';
-import { decks, putRecord, deleteRecord, restoreRecord } from '../store.js';
+import { decks, putRecord, deleteRecord, restoreRecord, cacheCard } from '../store.js';
+import { ownedCards, fillOwnedDetails, infoFor, printFromItem, queueBuilder } from '../deckops.js';
+import { norm } from '../decklist.js';
 import { swipeRow, swipeToDelete } from '../swipe.js';
 import { getPreview, setPreview } from '../preview.js';
 import { parseDecklist, coverage } from '../decklist.js';
@@ -121,7 +123,7 @@ function drawMine() {
   const list = decks().sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
   const box = root.querySelector('#d-mine');
   if (!list.length) {
-    box.innerHTML = '<div class="empty"><b>No decks yet</b>Paste a decklist, import a Moxfield or Archidekt link, or start from a popular deck below.</div>';
+    box.innerHTML = '<div class="empty"><b>No decks yet</b>Tap + New deck to build one from cards you own, paste a list, import a Moxfield or Archidekt link, or start from a popular deck below.</div>';
     return;
   }
   box.innerHTML = `<div class="list">${list.map(d => {
@@ -205,14 +207,22 @@ function openNewDeck() {
   const m = modal(`<h3>New deck <button class="btn sm" data-close>Cancel</button></h3>
     <div class="seg" id="n-game" style="margin-bottom:8px"><button data-g="mtg" class="${gameOn('mtg') ? 'on' : ''}">MTG</button><button data-g="pokemon" class="${gameOn('pokemon') ? 'on' : ''}">Pokémon</button></div>
     <label class="field"><span>Deck name</span><input class="input" id="n-name" placeholder="e.g. Krenko Goblins"></label>
+    <button class="btn block primary" id="n-coll">Build from your collection</button>
+    <p class="small muted n-or">Pick cards you own${gameOn('mtg') ? ', starting with your commander' : ''}. Or bring in a deck from somewhere else:</p>
     <label class="field"><span>Moxfield or Archidekt link</span><input class="input" id="n-url" placeholder="https://www.moxfield.com/decks/…"></label>
     <label class="field"><span>Or paste a list</span><textarea class="input" id="n-list" placeholder="1 Krenko, Mob Boss\n1 Sol Ring\n...${gameOn('pokemon') ? '\n\nPokémon Live exports work too:\n4 Charizard ex OBF 125' : ''}"></textarea></label>
-    <button class="btn primary block" id="n-go">Create deck</button>`);
+    <button class="btn block" id="n-go">Create deck</button>`);
   let game = activeGame();
   m.el.querySelector('#n-game').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     game = b.dataset.g;
     m.el.querySelectorAll('#n-game button').forEach(x => x.classList.toggle('on', x === b));
+  };
+  m.el.querySelector('#n-coll').onclick = () => {
+    const name = m.el.querySelector('#n-name').value.trim();
+    m.close();
+    if (game === 'mtg') pickCommander(name);
+    else startDeck({ name: name || 'New deck', game: 'pokemon' });
   };
   m.el.querySelector('#n-go').onclick = async e => {
     const btn = e.currentTarget;
@@ -226,6 +236,11 @@ function openNewDeck() {
         const d = await importDeckUrl(url);
         cards = d.cards; name = name || d.name; commander = d.commander || ''; source = { type: 'url', url };
         game = d.game || game;
+      } else if (!text.trim()) {
+        // Nothing to import: start an empty deck and add cards from your collection.
+        m.close();
+        if (game === 'mtg') pickCommander(name); else startDeck({ name: name || 'New deck', game });
+        return;
       } else {
         cards = parseDecklist(text, game);
       }
@@ -239,4 +254,54 @@ function openNewDeck() {
       btn.disabled = false; btn.textContent = 'Create deck';
     }
   };
+}
+
+// A new deck from your collection, opened with the Add cards sheet on "Your cards".
+export function startDeck({ name, game, commander = null, first = null }) {
+  const cards = [], priced = {};
+  if (first) {
+    cards.push({ qty: 1, name: first.name, board: 'main', ...(first.print ? { print: first.print } : {}) });
+    if (first.info) priced[norm(first.name)] = first.info;
+  }
+  if (commander) {
+    cards.push({ qty: 1, name: commander.name, board: 'commander', ...(commander.print ? { print: commander.print } : {}) });
+    if (commander.info) priced[norm(commander.name)] = commander.info;
+  }
+  const rec = putRecord('deck', {
+    name: name || commander?.name || 'New deck', game, format: game === 'mtg' ? 'commander' : 'standard',
+    commander: commander?.name || '', cards, ...(Object.keys(priced).length ? { priced } : {}), source: { type: 'collection' }, createdAt: new Date().toISOString(),
+  });
+  queueBuilder(rec.id);
+  location.hash = '#/deck/' + encodeURIComponent(rec.id);
+}
+
+// Choose a commander from the legendary creatures you own (or start without one).
+function pickCommander(name) {
+  let list = ownedCards('mtg'), q = '';
+  const m = modal(`<h3>Pick your commander <button class="btn sm" data-close>Cancel</button></h3>
+    <p class="small muted" style="margin-top:0">Legendary creatures in your collection. The deck builder then shows your cards that fit its colors.</p>
+    <div class="search">${searchIcon}<input class="input" type="search" id="pc-q" placeholder="Filter" autocomplete="off"></div>
+    <div id="pc-out" style="margin-top:10px"></div>
+    <button class="btn block" id="pc-none" style="margin-top:12px">Start without a commander</button>`);
+  const out = m.el.querySelector('#pc-out');
+  const isCmd = e => e.card?.isCommander ?? /Legendary.*Creature|can be your commander/i.test((e.card?.type || '') + ' ' + (e.card?.oracle || ''));
+  const draw = () => {
+    const words = q.trim().toLowerCase();
+    const cmds = list.filter(e => isCmd(e) && (!words || e.name.toLowerCase().includes(words))).sort((a, b) => a.name.localeCompare(b.name));
+    out.innerHTML = cmds.length ? `<div class="list">${cmds.map(e => `<button class="li pc-row" data-n="${esc(e.name)}" style="width:100%;text-align:left;background:none;border-left:0;border-right:0;border-top:0;color:inherit;font:inherit">
+        ${e.best.image || e.card?.image ? `<img class="thumb" src="${esc(e.best.image || e.card?.image)}" alt="" loading="lazy" style="width:40px;height:56px;object-fit:cover;border-radius:4px">` : ''}
+        <div class="grow"><div class="t">${esc(e.name)}</div><div class="s">${esc((e.card?.type || '').split(' — ')[1] || e.card?.type || '')}</div></div><div class="v">›</div></button>`).join('')}</div>`
+      : `<p class="small muted">${words ? 'No legendary creatures match.' : 'No legendary creatures in your collection yet. You can start without a commander and add one later from search.'}</p>`;
+  };
+  out.addEventListener('click', e => {
+    const r = e.target.closest('.pc-row'); if (!r) return;
+    const own = list.find(x => x.name === r.dataset.n); if (!own) return;
+    m.close();
+    startDeck({ name, game: 'mtg', commander: { name: own.name, info: infoFor('mtg', own.card), print: printFromItem(own.best) } });
+  });
+  m.el.querySelector('#pc-q').addEventListener('input', debounce(e => { q = e.target.value; draw(); }, 120));
+  m.el.querySelector('#pc-none').onclick = () => { m.close(); startDeck({ name, game: 'mtg' }); };
+  out.innerHTML = '<div class="skeleton" style="height:64px"></div>';
+  // Older collections may be missing card types: look them up first.
+  fillOwnedDetails(list, cacheCard).then(() => { list = ownedCards('mtg'); draw(); });
 }

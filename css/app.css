@@ -1249,3 +1249,4 @@ html.pt-open, html.pt-open body { overflow: hidden; }
 .b-mf button { min-height: 36px; padding: 5px 11px; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; }
 .b-mf button small { margin-top: 0; }
 .td-row .s .own { color: var(--up); font-weight: 600; }
+.n-or { margin: 10px 2px 4px; }
