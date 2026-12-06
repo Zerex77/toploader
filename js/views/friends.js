@@ -1,7 +1,7 @@
 // Friends hub: your profile card + invite link, privacy, requests, friends, and what they've pulled lately.
 import { esc, pageHeader, toast, timeAgo } from '../ui.js';
 import { supaEnabled } from '../supa.js';
-import { activeGame } from '../config.js';
+import { activeGame, GET_APP_URL } from '../config.js';
 import {
   socialReady, loadMe, myProfile, saveProfile, friendsList, addFriend, respondFriend,
   friendFeed, inviteLink, avatar, updateBadge,
@@ -152,7 +152,7 @@ function setup(body, me = null) {
 
 async function invite(me) {
   const url = inviteLink(me.handle);
-  const text = `Add me on Toploader so we can see each other's collections: @${me.handle}`;
+  const text = `Add me on Toploader so we can see each other's collections: @${me.handle}\n\nNo app yet? Get it on iPhone first: ${GET_APP_URL}\nThen tap my invite link:`;
   try { if (navigator.share) { await navigator.share({ title: 'Toploader', text, url }); return; } } catch (e) { if (e?.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(url); toast('Invite link copied'); } catch { prompt('Copy your invite link:', url); }
 }

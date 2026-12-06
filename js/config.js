@@ -1,7 +1,7 @@
 // Toploader configuration.
 // Fill these in after following README.md. Every value is safe to ship in a public site:
 // the Supabase anon key is meant to be public (row-level security protects the data).
-export const APP_VERSION = '3.17';
+export const APP_VERSION = '3.18';
 
 // True inside the iOS app (Capacitor injects window.Capacitor).
 // Toploader has two sides, Magic and Pokémon, switched from the top bar. Each side only shows its
@@ -23,6 +23,8 @@ export const NATIVE = !!(typeof window !== 'undefined' && window.Capacitor?.isNa
 // Public web address, used for links that leave the app (email confirmations, password resets).
 // Public site: landing page, privacy/support, and the hand-off page for links that open the app.
 export const WEB_URL = 'https://toploader.dev/';
+// Public TestFlight link for friends who don't have the app yet.
+export const GET_APP_URL = 'https://testflight.apple.com/join/4SW2ANn9';
 
 export const CONFIG = {
   // Supabase project (Settings → API). Leave blank to run in local-only mode (no accounts/sync).
