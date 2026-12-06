@@ -56,7 +56,7 @@ export function analyzeMtg(d, sb) {
   const checks = [];
   const add = (ok, label, detail = '') => checks.push({ ok, label, detail });
   add(total === 100, total === 100 ? '100 cards' : `${total} cards`, total === 100 ? '' : 'Commander decks are exactly 100 cards, commander included.');
-  add(cmdr.length >= 1, cmdr.length ? `Commander: ${cmdr.map(c => c.name).join(' + ')}` : 'No commander set', cmdr.length ? '' : 'Put your commander under a "Commander" line.');
+  add(cmdr.length >= 1, cmdr.length ? `Commander: ${cmdr.map(c => c.name).join(' + ')}` : 'No commander set', cmdr.length ? '' : 'Tap a card in the deck and choose Make commander.');
   const dupes = lines.filter(l => l.qty > 1 && !isBasic(l.name) && !l.info?.any);
   add(!dupes.length, dupes.length ? `${dupes.length} card${dupes.length > 1 ? 's' : ''} over 1 copy` : 'Singleton', dupes.map(l => `${l.qty}× ${l.name}`).join(', '));
   const ident = new Set(cmdr.flatMap(c => c.info?.ci || []));
