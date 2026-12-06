@@ -1107,3 +1107,11 @@ html, body { transition: background-color .35s ease; }
 .fp-remove { display: block; margin: 28px auto 8px; }
 .danger-text { color: var(--down, #C8102E); }
 .btn.on-show { color: #101820; background: var(--gold); border-color: var(--gold-edge, var(--gold)); }
+
+/* Account-email landing (confirm / reset password) */
+.al-sheet .al-card { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 8px 4px 4px; }
+.al-sheet .al-card p { margin: 0 0 6px; max-width: 300px; }
+.al-sheet .al-card .btn { width: 100%; justify-content: center; }
+.al-check { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); box-shadow: 0 3px 0 var(--gold-edge, #9F792C); }
+.al-check svg { width: 34px; height: 34px; fill: none; stroke: #101820; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.al-form { display: flex; flex-direction: column; gap: 10px; }

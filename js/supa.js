@@ -10,7 +10,7 @@ export function getClient() {
   if (!clientPromise) {
     clientPromise = import('https://esm.sh/@supabase/supabase-js@2')
       .then(({ createClient }) => createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
       }))
       .catch(err => { console.error('Supabase failed to load', err); clientPromise = null; return null; });
   }

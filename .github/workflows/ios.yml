@@ -59,6 +59,13 @@ jobs:
           set_key NSPhotoLibraryUsageDescription string "Toploader reads a photo you choose so it can identify the card in it."
           set_key ITSAppUsesNonExemptEncryption bool false
           set_key CFBundleDisplayName string Toploader
+          # toploader:// links (account emails hand their sign-in link from Safari to the app)
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" $PL 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" $PL
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" $PL
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string com.zerex77.toploader" $PL
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" $PL
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string toploader" $PL
           npx cap sync ios
 
       - name: Signing key

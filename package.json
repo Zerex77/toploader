@@ -8,6 +8,7 @@
     "ios:sync": "npm run build:www && npx cap sync ios"
   },
   "dependencies": {
+    "@capacitor/app": "latest",
     "@capacitor/core": "latest",
     "@capacitor/ios": "latest"
   },

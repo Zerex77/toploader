@@ -1,4 +1,5 @@
 // Toploader app entry: routing, tab bar, sync indicator, background price refresh.
+import { handleAuthLinks } from './authlink.js'; // first: takes account-email links out of the URL before routing
 import { $, $$, toast, esc, pullToRefresh, applyTheme } from './ui.js';
 import { on, initSync, sync, state, init, save } from './store.js';
 import { needsRefresh, refreshPrices } from './api/cards.js';
@@ -180,6 +181,7 @@ async function boot() {
   updateSyncDot();
   updateBadge();
   await route();
+  handleAuthLinks();
   initSync().then(updateSyncDot);
   onAuthChange(user => {
     if (!user && state.settings.profile) { state.settings.profile = null; state.settings.friendReqs = 0; save(); updateBadge(); }
