@@ -1219,3 +1219,28 @@ html.pt-open, html.pt-open body { overflow: hidden; }
 .pt-look { display: flex; flex-direction: column; gap: 4px; align-items: center; }
 .pt-look-a { display: flex; gap: 4px; }
 .pt-look-a .btn { padding: 4px 8px; font-size: 12px; }
+
+/* Community decks */
+.comm-row .thumb.ph { display: block; background: var(--panel-2); }
+.comm-stats { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12.5px; color: var(--muted); }
+.comm-stats .liked { color: var(--down); }
+.deck-by { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.comm-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.btn.on-like { color: #fff; background: var(--down); border-color: var(--down); }
+.primer { margin-top: 14px; border-radius: var(--radius); background: var(--panel); box-shadow: 0 2px 0 var(--edge), inset 0 0 0 1px var(--line); padding: 12px 14px; }
+.primer summary { font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
+.primer-body { line-height: 1.6; color: var(--text-2); }
+.primer-body h3, .primer-body h4, .primer-body h5 { color: var(--text); margin: 14px 0 4px; }
+.primer-body ul { padding-left: 20px; margin: 6px 0; }
+.primer-body p { margin: 8px 0; }
+.primer-edit { width: 100%; font-family: var(--f-mono); font-size: 13px; line-height: 1.5; }
+#pr-out { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); }
+.comments { margin-top: 22px; }
+.cmt { padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.cmt-h { display: flex; align-items: center; gap: 6px; }
+.cmt-h .x { margin-left: auto; }
+.cmt-b { margin-top: 3px; white-space: pre-wrap; color: var(--text-2); overflow-wrap: anywhere; }
+.cmt-form { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
+.cmt-form textarea { flex: 1; resize: vertical; }
+.comments { padding-bottom: 80px; }
+.cmt-form textarea { min-height: 44px; height: 64px; }

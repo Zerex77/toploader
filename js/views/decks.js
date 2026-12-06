@@ -8,8 +8,10 @@ import { swipeRow, swipeToDelete } from '../swipe.js';
 import { getPreview, setPreview } from '../preview.js';
 import { parseDecklist, coverage } from '../decklist.js';
 import { workerEnabled, getHotCommanders, getAverageDeck, importDeckUrl, getPokemonMeta } from '../api/feeds.js';
+import { communityReady, listCommunity, getCommunityDeck } from '../community.js';
+import { socialReady } from '../social.js';
 
-let root, period = 'week';
+let root, period = 'week', csort = 'new';
 
 export function render(el) {
   root = el;
@@ -18,6 +20,8 @@ export function render(el) {
     <div class="search" style="margin-top:12px">${searchIcon}<input class="input" type="search" id="d-q" placeholder="${gameOn('pokemon') ? 'Find a deck: search the Pokémon meta' : 'Find a deck: search any commander'}" aria-label="Find a deck to add" enterkeyhint="search" autocomplete="off"></div>
     <div id="d-results" aria-live="polite"></div>
     <div id="d-mine"></div>
+    <h2>Community <span class="seg" id="d-csort"><button data-s="new" class="${csort === 'new' ? 'on' : ''}">New</button><button data-s="top" class="${csort === 'top' ? 'on' : ''}">Top</button></span></h2>
+    <div id="d-comm"></div>
     ${gameOn('mtg') ? `<h2>Popular Commander decks <span class="seg" id="d-period"><button data-p="week" class="on">Week</button><button data-p="month">Month</button><button data-p="year">Year</button></span></h2>
     <div id="d-hot"></div>` : ''}
     ${gameOn('pokemon') ? '<h2>Pokémon meta decks</h2><div id="d-pmeta"></div>' : ''}`;
@@ -29,7 +33,52 @@ export function render(el) {
     drawHot();
   });
   root.querySelector('#d-q').addEventListener('input', debounce(e => findDecks(e.target.value), 300));
-  drawMine(); if (gameOn('mtg')) drawHot(); if (gameOn('pokemon')) drawPokeMeta();
+  root.querySelector('#d-csort').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    csort = b.dataset.s;
+    root.querySelectorAll('#d-csort button').forEach(x => x.classList.toggle('on', x === b));
+    drawCommunity();
+  });
+  drawMine(); drawCommunity(); if (gameOn('mtg')) drawHot(); if (gameOn('pokemon')) drawPokeMeta();
+}
+
+const commRow = d => `<button class="li comm-row" data-comm="${esc(d.id)}">
+    ${d.image ? `<img class="thumb" src="${esc(d.image)}" alt="" loading="lazy">` : '<span class="thumb ph"></span>'}
+    <div class="grow"><div class="t">${esc(d.name)}</div>
+      <div class="s">by @${esc(d.handle)}${d.commander && !d.name.includes(d.commander) ? ` · ${esc(d.commander)}` : ''}</div></div>
+    <div class="v comm-stats"><span class="${d.liked ? 'liked' : ''}">♥ ${d.likes}</span><span>💬 ${d.comments}</span></div></button>`;
+
+// Decks other players have published.
+async function drawCommunity() {
+  const box = root.querySelector('#d-comm');
+  if (!box) return;
+  if (!(await socialReady())) { box.innerHTML = '<div class="notice">Sign in to browse decks other players have shared, and to share yours.</div>'; return; }
+  if (!(await communityReady())) { box.innerHTML = '<div class="notice">Pick a handle in <a href="#/friends">Friends</a> to browse and share community decks.</div>'; return; }
+  box.innerHTML = '<div class="skeleton" style="height:64px"></div>';
+  try {
+    const list = await listCommunity(activeGame(), csort);
+    if (!box.isConnected) return;
+    box.innerHTML = list.length ? `<div class="list">${list.map(commRow).join('')}</div>`
+      : '<div class="empty"><b>No shared decks yet</b>Open one of your decks, tap ⋯ and choose <i>Publish to Community</i> to be the first.</div>';
+    box.onclick = e => { const b = e.target.closest('[data-comm]'); if (b) openCommunityDeck(b.dataset.comm); };
+  } catch (e) {
+    box.innerHTML = errorState('community decks', 'cm-retry');
+    box.querySelector('#cm-retry').onclick = () => drawCommunity();
+  }
+}
+
+// Open a shared deck as a preview (your own published deck opens as your deck).
+export async function openCommunityDeck(cid) {
+  const own = decks().find(d => d.publicId === cid);
+  if (own) { location.hash = '#/deck/' + encodeURIComponent(own.id); return; }
+  try {
+    const d = await getCommunityDeck(cid);
+    if (!d) return toast('That deck is no longer shared.');
+    const pid = 'preview-community-' + cid;
+    setPreview(pid, { name: d.name, game: d.game, format: d.format, commander: d.commander, image: d.image, cards: d.cards, primer: d.primer,
+      source: { type: 'community', id: d.id, handle: d.handle, who: d.who } });
+    location.hash = '#/deck/' + encodeURIComponent(pid);
+  } catch (e) { toast(e.message || "Couldn't open that deck."); }
 }
 
 // Search for decks to add: Commanders (opens their average deck as a preview) and Pokémon meta decks.
@@ -40,23 +89,26 @@ async function findDecks(text) {
   const seq = ++findSeq;
   if (q.length < 2) { out.innerHTML = ''; return; }
   out.innerHTML = '<div class="skeleton" style="height:64px;margin-top:10px"></div>';
-  const [cmd, meta] = await Promise.all([
+  const [cmd, meta, comm] = await Promise.all([
     gameOn('mtg') ? searchCommanders(q).catch(() => null) : [],
     workerEnabled() && gameOn('pokemon') ? getPokemonMeta().catch(() => []) : [],
+    communityReady().then(ok => (ok ? listCommunity(activeGame(), 'top', q) : [])).catch(() => []),
   ]);
   if (seq !== findSeq || !root.isConnected) return;
   const words = q.toLowerCase().split(/\s+/);
   const poke = (meta || []).filter(d => words.every(w => d.name.toLowerCase().includes(w))).slice(0, 6);
-  if (cmd === null && !poke.length) { out.innerHTML = '<p class="small muted" style="margin:10px 2px">Search isn\'t reachable right now. Try again in a moment.</p>'; return; }
-  if (!(cmd || []).length && !poke.length) { out.innerHTML = `<p class="small muted" style="margin:10px 2px">No ${gameOn('pokemon') ? 'commanders or Pokémon decks' : 'commanders'} match “${esc(q)}”.</p>`; return; }
+  const shared = (comm || []).slice(0, 5);
+  if (cmd === null && !poke.length && !shared.length) { out.innerHTML = '<p class="small muted" style="margin:10px 2px">Search isn\'t reachable right now. Try again in a moment.</p>'; return; }
+  if (!(cmd || []).length && !poke.length && !shared.length) { out.innerHTML = `<p class="small muted" style="margin:10px 2px">No ${gameOn('pokemon') ? 'commanders or Pokémon decks' : 'commanders'} match “${esc(q)}”.</p>`; return; }
   const pip = c => `<span class="pip pip-${c.toLowerCase()}" aria-hidden="true"></span>`;
-  out.innerHTML = `<div class="list find">${(cmd || []).map(c => `<button class="li" data-cmd="${esc(c.name)}" data-img="${esc(c.image)}">
+  out.innerHTML = `${shared.length ? `<div class="eyebrow" style="margin:12px 2px 6px">Community decks</div><div class="list find">${shared.map(commRow).join('')}</div>` : ''}<div class="list find">${(cmd || []).map(c => `<button class="li" data-cmd="${esc(c.name)}" data-img="${esc(c.image)}">
       ${c.art ? `<img class="art-thumb" src="${esc(c.art)}" alt="" loading="lazy">` : ''}
       <div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${c.colors.length ? c.colors.map(pip).join('') : '<span class="pip pip-c" aria-hidden="true"></span>'} Commander</div></div>
       <div class="v small">Average deck ›</div></button>`).join('')}
     ${poke.map(d => `<a class="li" target="_blank" rel="noopener" href="${esc(d.url)}">
       <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">Pokémon · ${esc(d.share || 'meta deck')}</div></div><div class="v small">Lists ↗</div></a>`).join('')}</div>`;
   out.onclick = e => {
+    const cm = e.target.closest('[data-comm]'); if (cm) return openCommunityDeck(cm.dataset.comm);
     const b = e.target.closest('[data-cmd]'); if (!b) return;
     if (!workerEnabled()) return toast('Popular decks need the feeds server.');
     openAverageDeck(edhrecSlug(b.dataset.cmd), b.dataset.cmd, b.dataset.img);

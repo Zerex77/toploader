@@ -6,7 +6,7 @@ import { state, save, emit } from './store.js';
 import { WEB_URL } from './config.js';
 import { esc } from './ui.js';
 
-async function rpc(fn, args = {}) {
+export async function rpc(fn, args = {}) {
   const sb = await getClient();
   if (!sb) throw new Error("Accounts aren't available right now.");
   const { data, error } = await sb.rpc(fn, args);

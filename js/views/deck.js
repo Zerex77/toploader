@@ -14,16 +14,20 @@ import { analyzeMtg, analyzePokemon, fetchBracketData, deckHash } from '../power
 import { getPokemonMeta } from '../api/feeds.js';
 import { openDeckCard, deckTags, autoTag } from './deckcard.js';
 import { withHistory, historyHtml } from '../deckhistory.js';
+import { communityReady, publishDeck, unpublishDeck, autoRepublish, getCommunityDeck, likeDeck, commentDeck, deleteComment, renderPrimer } from '../community.js';
 
 let meta = null, analyzing = false;
 
 let root, id, filter = 'all', pricing = false;
+let comm = null, commFor = null; // the published version (likes, comments) of this deck
 
 export function render(el, param) {
   root = el; id = param; filter = 'all'; editing = false;
   const rec = isPreview(id) ? (getPreview(id) ? { data: getPreview(id) } : null) : getRecord(id);
   if (!rec) { root.innerHTML = `${pageHeader('Deck', { back: '#/decks' })}<div class="empty"><b>This deck isn't here</b>${isPreview(id) ? 'Previews last until you close the app. Open it again from Popular decks.' : 'It may have been deleted on another device.'}</div>`; return; }
+  comm = null; commFor = null;
   draw();
+  loadComm(rec.data);
   // Older decks were priced before stats existed: price again to get card types, costs and roles.
   const stale = rec.data.priced && Object.values(rec.data.priced).some(x => x && (rec.data.game === 'mtg' ? x.t === undefined : x.cat === undefined));
   if (!rec.data.priced || stale) runPricing(); else analyze();
@@ -58,8 +62,18 @@ const deck = () => (isPreview(id) ? getPreview(id) : getRecord(id).data);
 // A preview is only kept for this session; a saved deck goes to your decks and syncs.
 const save = d => {
   if (isPreview(id)) { setPreview(id, d); queueMicrotask(refresh); return; }
-  putRecord('deck', { ...withHistory(getRecord(id)?.data, d), updatedAt: new Date().toISOString() }, id);
+  const next = { ...withHistory(getRecord(id)?.data, d), updatedAt: new Date().toISOString() };
+  putRecord('deck', next, id);
+  autoRepublish(id, next);
 };
+const commId = d => (isPreview(id) ? (d.source?.type === 'community' ? d.source.id : null) : d.publicId || null);
+async function loadComm(d) {
+  const cid = commId(d);
+  if (!cid) { comm = null; commFor = null; return; }
+  if (commFor !== cid) { comm = null; commFor = cid; }
+  try { comm = await getCommunityDeck(cid); } catch { /* offline: try again next time */ }
+  if (root?.isConnected && commFor === cid) draw();
+}
 
 async function runPricing() {
   if (pricing) return;
@@ -141,6 +155,9 @@ function draw() {
       <div class="sbox-hint">Tap the box to flip through</div>
     </div>
     <h1 class="deck-title">${esc(d.name)}</h1>
+    ${d.source?.type === 'community' && isPreview(id) ? `<p class="deck-by">Shared by <a href="#/friend/${encodeURIComponent(d.source.handle)}">@${esc(d.source.handle)}</a></p>` : ''}
+    ${commId(d) ? `<div class="comm-bar"><button class="btn sm${comm?.liked ? ' on-like' : ''}" id="k-like" ${comm ? '' : 'disabled'} aria-pressed="${!!comm?.liked}">${comm?.liked ? '♥' : '♡'} ${comm ? comm.likes : '…'}</button>
+      <a class="btn sm ghost" href="#k-comments">💬 ${comm ? comm.comments.length : '…'}</a>${!isPreview(id) ? '<span class="chip ok">Public</span>' : ''}</div>` : ''}
 
     <p class="deck-summary" style="margin-top:14px">${cv.have === cv.total ? `<b>You own every card</b> in this deck.` : `You own <b>${cv.have} of ${cv.total}</b> cards.${d.priced ? ` <b class="mono">${money(cv.missingCost)}</b> to finish${cv.unpriced ? ` (+${cv.unpriced} unpriced)` : ''}.` : ''}`}</p>
     <div class="progress" style="margin-top:8px" role="progressbar" aria-valuenow="${Math.round(cv.pct * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="Cards owned"><i style="width:${(cv.pct * 100).toFixed(1)}%"></i></div>
@@ -156,6 +173,7 @@ function draw() {
       ${editing ? '<button class="btn sm primary" id="k-done">Done editing</button>' : ''}
     </div>
 
+    ${d.primer ? `<details class="primer" ${isPreview(id) ? 'open' : ''}><summary>Primer${isPreview(id) ? '' : ' <button class="btn sm" id="k-primer-edit">Edit</button>'}</summary><div class="primer-body">${renderPrimer(d.primer)}</div></details>` : ''}
     <div class="row deck-controls" style="margin-top:12px">
       <div class="tabs" id="k-filter">${[['all', 'All'], ['missing', `Missing ${missCount}`], ['owned', `Owned ${cv.have}`]].map(([f, l]) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${l}</button>`).join('')}</div>
       <span class="spacer"></span>
@@ -172,6 +190,10 @@ function draw() {
         <button class="x" data-unmaybe="${esc(l.name)}" aria-label="Remove ${esc(l.name)} from the maybeboard">✕</button>
       </div>`).join('')}</div>` : ''}
     ${isPreview(id) ? '' : historyHtml(d)}
+    ${commId(d) ? `<section class="comments" id="k-comments"><h2>Comments <small>${comm ? comm.comments.length : ''}</small></h2>
+      ${comm ? (comm.comments.length ? comm.comments.map(c => `<div class="cmt"><div class="cmt-h"><b>${esc(c.who)}</b> <span class="muted small">@${esc(c.handle || '')} · ${esc(timeAgo(c.at))}</span>${c.canDelete ? `<button class="x" data-delc="${esc(c.id)}" aria-label="Delete comment">✕</button>` : ''}</div><div class="cmt-b">${esc(c.body)}</div></div>`).join('') : '<p class="small muted">No comments yet.</p>') : '<div class="skeleton" style="height:48px"></div>'}
+      <form class="cmt-form" id="k-cform"><textarea class="input" id="k-ctext" maxlength="1000" rows="2" placeholder="Add a comment" aria-label="Add a comment"></textarea><button class="btn primary sm">Post</button></form>
+    </section>` : ''}
     ${missing.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(missing, d.game))}">Buy ${missCount} missing${d.priced ? ' · ' + money(cv.missingCost) : ''} on TCGplayer ↗</a></div>` : ''}`;
 
   root.querySelector('#k-power')?.addEventListener('click', () => openPower(d, analysis(d)));
@@ -200,6 +222,23 @@ function draw() {
   }));
   root.querySelector('#k-add').onclick = () => openBuilder({ deck, save });
   root.querySelector('#k-hand').onclick = () => openHand(deck());
+  root.querySelector('#k-primer-edit')?.addEventListener('click', e => { e.preventDefault(); editPrimer(); });
+  root.querySelector('#k-like')?.addEventListener('click', async e => {
+    e.currentTarget.disabled = true;
+    try { const r = await likeDeck(commId(deck())); comm = { ...comm, liked: r.liked, likes: r.likes }; } catch (err) { toast(err.message); }
+    draw();
+  });
+  root.querySelector('#k-cform')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const ta = root.querySelector('#k-ctext');
+    const body = ta.value.trim(); if (!body) return;
+    if (!(await communityReady())) return toast('Pick a handle in Friends to comment.');
+    try { await commentDeck(commId(deck()), body); ta.value = ''; await loadComm(deck()); } catch (err) { toast(err.message); }
+  });
+  root.querySelectorAll('[data-delc]').forEach(b => b.onclick = async () => {
+    if (!(await confirmBox('Delete this comment?', 'Delete'))) return;
+    try { await deleteComment(b.dataset.delc); await loadComm(deck()); } catch (err) { toast(err.message); }
+  });
   root.querySelector('#k-play').onclick = async () => (await import('./playtest.js')).openPlaytest(deck());
   root.querySelector('#k-share')?.addEventListener('click', () => shareDeck(deck()));
   const moveTo = (name, from, to) => {
@@ -241,6 +280,8 @@ function deckMenu(d, missing) {
       <button data-a="share">${ic('<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 11l7.6-3.8M8.2 13l7.6 3.8"/>')}Share deck link</button>
       <button data-a="copy-all">${ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>')}Copy full decklist</button>
       <button data-a="price">${ic('<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>')}Refresh prices</button>
+      <button data-a="primer">${ic('<path d="M5 4h11l3 3v13H5z"/><path d="M8 10h8M8 14h8M8 18h5"/>')}${d.primer ? 'Edit primer' : 'Write a primer'}</button>
+      ${d.publicId ? `<button data-a="unpublish">${ic('<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/><path d="M5 5l14 14"/>')}Unpublish from Community</button>` : `<button data-a="publish">${ic('<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/>')}Publish to Community</button>`}
       ${d.game === 'mtg' ? `<button data-a="autotag">${ic('<path d="M3 12V4h8l9 9-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/>')}Auto-tag cards</button>` : ''}
       ${d.source?.url ? `<a href="${esc(d.source.url)}" target="_blank" rel="noopener">${ic('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>')}Open original list</a>` : ''}
       ${d.game === 'mtg' ? `<a href="https://www.cardkingdom.com/builder" target="_blank" rel="noopener">${ic('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>')}Price on Card Kingdom</a>` : ''}
@@ -257,12 +298,49 @@ function deckMenu(d, missing) {
     if (a === 'share') shareDeck(deck());
     if (a === 'price') runPricing();
     if (a === 'autotag') runAutoTag();
+    if (a === 'primer') editPrimer();
+    if (a === 'publish') publishFlow();
+    if (a === 'unpublish') unpublishFlow();
     if (a === 'delete') {
       deleteRecord(id);
       location.hash = '#/decks';
       toast(`Deleted ${d.name}`, { action: { label: 'Undo', run: () => { restoreRecord(id); location.hash = '#/deck/' + encodeURIComponent(id); } } });
     }
   });
+}
+
+async function publishFlow() {
+  if (!(await communityReady())) { toast('Sign in and pick a handle in Friends first.'); return; }
+  const d = deck();
+  if (!(await confirmBox(`Publish ${d.name}? Anyone signed in to Toploader can see the list${d.primer ? ', your primer' : ''} and comment on it. Your collection and prices stay private. Edits you make later update it automatically.`, 'Publish'))) return;
+  try {
+    const publicId = await publishDeck(id, d);
+    save({ ...deck(), publicId });
+    toast('Published. It\'s in Community on the Decks tab.');
+    loadComm(deck());
+  } catch (e) { toast(e.message); }
+}
+
+async function unpublishFlow() {
+  if (!(await confirmBox('Unpublish this deck? Its likes and comments are deleted too.', 'Unpublish'))) return;
+  try {
+    await unpublishDeck(id);
+    const cur = { ...deck() }; delete cur.publicId;
+    save(cur); comm = null; commFor = null;
+    toast('Unpublished');
+  } catch (e) { toast(e.message); }
+}
+
+function editPrimer() {
+  const d = deck();
+  const m = modal(`<h3>Primer <button class="btn sm" data-close>Cancel</button></h3>
+    <p class="small muted" style="margin:0 0 8px">How the deck plays, key cards, mulligan tips. Use # for headings, **bold**, *italics* and - for lists.</p>
+    <textarea class="input primer-edit" id="pr-text" maxlength="20000" rows="12">${esc(d.primer || '')}</textarea>
+    <div class="row" style="gap:8px;margin-top:10px"><button class="btn" id="pr-prev">Preview</button><span class="spacer"></span><button class="btn primary" id="pr-save">Save primer</button></div>
+    <div class="primer-body" id="pr-out" hidden></div>`);
+  const ta = m.el.querySelector('#pr-text'), out = m.el.querySelector('#pr-out');
+  m.el.querySelector('#pr-prev').onclick = () => { out.hidden = !out.hidden; out.innerHTML = renderPrimer(ta.value); };
+  m.el.querySelector('#pr-save').onclick = () => { save({ ...deck(), primer: ta.value.trim() }); m.close(); toast('Primer saved'); };
 }
 
 function runAutoTag() {
