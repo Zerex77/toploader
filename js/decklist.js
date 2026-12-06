@@ -59,7 +59,8 @@ export function coverage(deck) {
   const own = ownedIndex(deck.game);
   const lines = deck.cards.filter(c => c.board !== 'side' && c.board !== 'maybe').map(c => {
     const have = isBasic(c.name) ? c.qty : Math.min(c.qty, own.get(norm(c.name)) || 0);
-    const base = deck.priced?.[norm(c.name)] || null;
+    // Basic lands are never priced: show their art anyway.
+    const base = deck.priced?.[norm(c.name)] || (deck.game === 'mtg' && isBasic(c.name) ? { name: c.name, t: 'Basic Land', price: null, image: `https://api.scryfall.com/cards/named?format=image&version=small&exact=${encodeURIComponent(c.name)}` } : null);
     // A chosen printing (MTG) shows its own art and price.
     const info = c.print ? { ...(base || { name: c.name }), image: c.print.image || base?.image, key: c.print.key || base?.key } : base;
     const unit = c.print?.price ?? base?.price ?? null;

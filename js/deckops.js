@@ -90,3 +90,87 @@ export async function fillOwnedDetails(list, cacheCard) {
 let builderFor = null;
 export const queueBuilder = id => { builderFor = id; };
 export const takeBuilder = id => { if (builderFor !== id) return false; builderFor = null; return true; };
+
+/* ---------- commander ---------- */
+
+export const commanders = d => d.cards.filter(c => c.board === 'commander');
+
+// Make a card the commander. mode 'replace' moves the old commander(s) into the deck; 'partner' adds a second one.
+export function setCommander(d, name, { from = 'main', mode = 'replace' } = {}) {
+  let cards = d.cards.map(c => ({ ...c }));
+  if (mode === 'replace') cards = cards.map(c => (c.board === 'commander' ? { ...c, board: 'main' } : c));
+  const i = cards.findIndex(c => c.name === name && (c.board || 'main') === from);
+  const src = i >= 0 ? cards[i] : { name, qty: 1 };
+  if (i >= 0) { if (src.qty > 1) src.qty -= 1; else cards.splice(i, 1); }
+  const { qty: _q, tags: _t, ...rest } = src;
+  cards.unshift({ ...rest, qty: 1, board: 'commander' });
+  // Merge duplicate main-deck lines created by moving the old commander back.
+  const merged = [];
+  for (const c of cards) {
+    const ex = merged.find(m => m.board === c.board && m.name === c.name && c.board !== 'commander');
+    if (ex) ex.qty += c.qty; else merged.push(c);
+  }
+  const cmds = merged.filter(c => c.board === 'commander');
+  // The deck box and deck list show the commander's art.
+  const lead = cmds[cmds.length - 1] && mode === 'partner' ? cmds.find(c => c.name !== name) || cmds[0] : cmds[0];
+  const art = lead && (lead.print?.image || d.priced?.[norm(lead.name)]?.image);
+  return { ...d, cards: merged, commander: lead?.name || cmds[0]?.name || '', format: d.game === 'mtg' ? 'commander' : d.format, ...(art ? { image: art } : {}) };
+}
+
+export function unsetCommander(d, name) {
+  const cards = d.cards.map(c => (c.board === 'commander' && c.name === name ? { ...c, board: 'main' } : { ...c }));
+  const cmds = cards.filter(c => c.board === 'commander');
+  return { ...d, cards, commander: cmds[0]?.name || '' };
+}
+
+/* ---------- basic lands ---------- */
+
+export const BASIC_LANDS = [['W', 'Plains'], ['U', 'Island'], ['B', 'Swamp'], ['R', 'Mountain'], ['G', 'Forest'], ['C', 'Wastes']];
+export const basicImage = name => `https://api.scryfall.com/cards/named?format=image&version=small&exact=${encodeURIComponent(name)}`;
+
+// Colors the deck plays: the commander's color identity, else every color its cards use.
+export function deckColors(d) {
+  const ci = s => d.priced?.[norm(s.name)]?.ci || [];
+  const cmd = commanders(d);
+  const src = cmd.length ? cmd : d.cards.filter(c => c.board !== 'maybe' && c.board !== 'side');
+  const set = new Set(src.flatMap(ci));
+  const list = ['W', 'U', 'B', 'R', 'G'].filter(c => set.has(c));
+  return cmd.length && !list.length ? ['C'] : list;
+}
+
+// How much each color is used by the deck's nonland cards (for splitting lands).
+export function colorWeights(d, colors) {
+  const w = Object.fromEntries(colors.map(c => [c, 0]));
+  for (const c of d.cards) {
+    if (c.board === 'maybe' || c.board === 'side' || isBasic(c.name)) continue;
+    const info = d.priced?.[norm(c.name)];
+    if (!info || /Land/.test(info.t || '')) continue;
+    for (const k of info.ci || []) if (k in w) w[k] += c.qty;
+  }
+  if (!Object.values(w).some(Boolean)) for (const k of colors) w[k] = 1;
+  return w;
+}
+
+// Split n lands across colors by weight (largest remainder), each played color getting at least one.
+export function splitLands(n, weights) {
+  const keys = Object.keys(weights).filter(k => weights[k] > 0);
+  if (!keys.length || n <= 0) return {};
+  const total = keys.reduce((t, k) => t + weights[k], 0);
+  const out = {}, rem = [];
+  let used = 0;
+  for (const k of keys) { const x = n * weights[k] / total; out[k] = Math.floor(x); used += out[k]; rem.push([k, x - out[k]]); }
+  rem.sort((a, b) => b[1] - a[1]);
+  for (let i = 0; used < n; i++, used++) out[rem[i % rem.length][0]]++;
+  for (const k of keys) if (!out[k] && n >= keys.length) { const big = Object.keys(out).sort((a, b) => out[b] - out[a])[0]; out[big]--; out[k] = 1; }
+  return out;
+}
+
+// Set how many of a basic land the main deck has.
+export function setBasic(d, name, qty) {
+  const cards = d.cards.map(c => ({ ...c }));
+  const i = cards.findIndex(c => c.board !== 'maybe' && c.board !== 'side' && c.board !== 'commander' && c.name.toLowerCase() === name.toLowerCase());
+  if (qty <= 0) { if (i >= 0) cards.splice(i, 1); }
+  else if (i >= 0) cards[i].qty = qty;
+  else cards.push({ qty, name, board: 'main' });
+  return { ...d, cards };
+}

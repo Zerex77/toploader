@@ -1250,3 +1250,26 @@ html.pt-open, html.pt-open body { overflow: hidden; }
 .b-mf button small { margin-top: 0; }
 .td-row .s .own { color: var(--up); font-weight: 600; }
 .n-or { margin: 10px 2px 4px; }
+
+/* Basic lands sheet */
+.ld-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 12px; }
+.ld-stats > div { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; }
+.ld-stats b { font-size: 20px; }
+.ld-stats b.neg { color: var(--down); }
+.ld-stats span { font-size: 12px; color: var(--muted); }
+.ld-list { display: flex; flex-direction: column; }
+.ld-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ld-row img { width: 40px; height: 56px; object-fit: cover; border-radius: 4px; background: var(--panel-2); flex: none; }
+.ld-row .t { font-weight: 600; }
+.ld-row .s { font-size: 12.5px; color: var(--muted); }
+.stepper { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex: none; }
+.stepper button { width: 44px; height: 40px; border: 0; background: var(--panel); color: var(--text); font-size: 20px; cursor: pointer; }
+.stepper button:disabled { opacity: .35; }
+.stepper span { min-width: 36px; text-align: center; font-size: 16px; }
+.ld-acts { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 6px; }
+#ld-all { margin-top: 8px; }
+.cmd-hint { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; font-size: 13.5px; color: var(--text-2); }
+.cmd-hint span { flex: 1; }
+.ld-target { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 0; font-weight: 600; }
+.ok-text { color: var(--up); }
+.ld-row .grow { flex: 1; min-width: 0; }

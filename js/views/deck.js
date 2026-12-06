@@ -14,7 +14,7 @@ import { analyzeMtg, analyzePokemon, fetchBracketData, deckHash } from '../power
 import { getPokemonMeta } from '../api/feeds.js';
 import { openDeckCard, deckTags, autoTag } from './deckcard.js';
 import { withHistory, historyHtml } from '../deckhistory.js';
-import { takeBuilder } from '../deckops.js';
+import { takeBuilder, setCommander } from '../deckops.js';
 import { communityReady, publishDeck, unpublishDeck, autoRepublish, getCommunityDeck, likeDeck, commentDeck, deleteComment, renderPrimer } from '../community.js';
 
 let meta = null, analyzing = false;
@@ -168,6 +168,7 @@ function draw() {
 
     <div class="row wrap" style="margin-top:14px">
       <button class="btn sm primary" id="k-add">+ Add cards</button>
+      ${d.game === 'mtg' && !isPreview(id) ? '<button class="btn sm" id="k-lands">Basic lands</button>' : ''}
       <button class="btn sm" id="k-play">Playtest</button>
       <button class="btn sm" id="k-hand">Sample hand</button>
       ${isPreview(id) ? '' : '<button class="btn sm" id="k-share">Share</button>'}
@@ -182,7 +183,7 @@ function draw() {
       <div class="seg sm" id="k-group" role="tablist" aria-label="Group cards by">${[['type', 'Type'], ['tag', 'Tag']].map(([k, l]) => `<button role="tab" data-g="${k}" aria-selected="${(state.settings.deckGroup || 'type') === k}" class="${(state.settings.deckGroup || 'type') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     </div>
     ${byTag && !rest.some(l => (l.tags || []).length) ? `<div class="tag-hint"><span>No tags yet. Tap a card to tag it${d.game === 'mtg' && d.priced ? ', or let Toploader suggest tags from each card\'s rules text' : ''}.</span>${d.game === 'mtg' && d.priced ? '<button class="btn sm primary" id="k-autotag">Auto-tag</button>' : ''}</div>` : ''}
-    ${cmd.length ? group('Commander', cmd) : ''}
+    ${cmd.length ? group(cmd.length > 1 ? 'Commanders' : 'Commander', cmd) : d.game === 'mtg' && filter === 'all' && !isPreview(id) && rest.length ? `<div class="deck-group cmd-empty"><h4><span>Commander</span></h4><div class="cmd-hint"><span>No commander set. Pick one so it leads the list and fronts the deck box.</span><button class="btn sm primary" id="k-pickcmd">Choose</button></div></div>` : ''}
     ${[...groups.entries()].sort(sortGroups).map(([g, list]) => group(g, list)).join('') || '<p class="muted small" style="padding:10px 0">Nothing here.</p>'}
     ${maybe.length && filter === 'all' ? `<div class="deck-group maybe-group"><h4><span>Maybeboard · ${maybe.length}</span><span class="small muted">Not counted in the deck</span></h4>${maybe.map(l => `<div class="deck-line tappable" data-line="${esc(l.name)}" data-board="maybe">
         ${l.info?.image ? `<img src="${esc(l.info.image)}" alt="" loading="lazy" style="width:34px;height:47px;object-fit:cover;border-radius:2px">` : '<span style="width:34px;height:47px;background:var(--panel-2);border-radius:2px;display:block"></span>'}
@@ -223,6 +224,8 @@ function draw() {
     openDeckCard({ deck, save, name: row.dataset.line, board: row.dataset.board });
   }));
   root.querySelector('#k-add').onclick = () => openBuilder({ deck, save });
+  root.querySelector('#k-lands')?.addEventListener('click', async () => (await import('./lands.js')).openLands({ deck, save }));
+  root.querySelector('#k-pickcmd')?.addEventListener('click', () => pickCommanderFromDeck());
   root.querySelector('#k-hand').onclick = () => openHand(deck());
   root.querySelector('#k-primer-edit')?.addEventListener('click', e => { e.preventDefault(); editPrimer(); });
   root.querySelector('#k-like')?.addEventListener('click', async e => {
@@ -354,6 +357,26 @@ function runAutoTag() {
   state.settings.deckGroup = 'tag'; saveSettings();
   draw();
   toast(`Tagged ${count} cards. Tap any card to change its tags.`, { action: { label: 'Undo', run: () => save(cur) } });
+}
+
+// Choose the commander from the cards already in the deck (legendary creatures first).
+function pickCommanderFromDeck() {
+  const d = deck();
+  const legal = n => /Legendary.*Creature|Legendary.*Planeswalker/i.test(d.priced?.[norm(n)]?.t || '');
+  const lines = d.cards.filter(c => c.board === 'main' && !isBasic(c.name));
+  const legends = lines.filter(c => legal(c.name)).sort((a, b) => a.name.localeCompare(b.name));
+  const others = lines.filter(c => !legal(c.name)).sort((a, b) => a.name.localeCompare(b.name));
+  const row = c => { const img = c.print?.image || d.priced?.[norm(c.name)]?.image; return `<button class="li pcd-row" data-n="${esc(c.name)}" style="width:100%;text-align:left;background:none;border-left:0;border-right:0;border-top:0;color:inherit;font:inherit">
+    ${img ? `<img src="${esc(img)}" alt="" loading="lazy" style="width:34px;height:47px;object-fit:cover;border-radius:3px">` : ''}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${esc(d.priced?.[norm(c.name)]?.t || '')}</div></div><div class="v">›</div></button>`; };
+  const m = modal(`<h3>Choose a commander <button class="btn sm" data-close>Cancel</button></h3>
+    ${legends.length ? `<div class="list">${legends.map(row).join('')}</div>` : '<p class="small muted" style="margin-top:0">No legendary creatures in this deck yet. Add one from + Add cards, or pick any card below.</p>'}
+    ${others.length ? `<details class="more" style="margin-top:12px"${legends.length ? '' : ' open'}><summary>Other cards in the deck</summary><div class="list">${others.map(row).join('')}</div></details>` : ''}`);
+  m.el.addEventListener('click', e => {
+    const r = e.target.closest('.pcd-row'); if (!r) return;
+    m.close();
+    save(setCommander(deck(), r.dataset.n, { from: 'main', mode: 'replace' }));
+    toast(`${r.dataset.n} is now the commander`);
+  });
 }
 
 function renameDeck(d) {

@@ -2,7 +2,8 @@
 import { esc, money, modal, toast } from '../ui.js';
 import { mtgCollection, mtgPrintings } from '../api/mtg.js';
 import { card as cachedCard } from '../store.js';
-import { norm } from '../decklist.js';
+import { norm, isBasic } from '../decklist.js';
+import { setCommander, unsetCommander, commanders } from '../deckops.js';
 
 export const DEFAULT_TAGS = ['Ramp', 'Card draw', 'Removal', 'Board wipe', 'Tutor', 'Counterspell', 'Protection', 'Recursion', 'Win condition', 'Combo'];
 // What the rules-text roles from deck analysis map to.
@@ -76,7 +77,9 @@ export function openDeckCard({ deck, save, name, board }) {
       <div class="row wrap dc-actions">
         ${info.key || c.print?.key ? `<a class="btn sm" href="#/card/${encodeURIComponent(c.print?.key || info.key)}" data-close>Card details ›</a>` : ''}
         ${board === 'maybe' ? '<button class="btn sm" id="dc-todeck">Move into deck</button>' : board !== 'commander' ? '<button class="btn sm" id="dc-tomaybe">Move to maybeboard</button>' : ''}
-        ${board !== 'commander' ? '<button class="btn sm danger-text" id="dc-rm">Remove</button>' : ''}
+        ${isMtg && board === 'main' && !isBasic(name) ? `<button class="btn sm" id="dc-cmd">${commanders(d).length ? 'Make commander' : '★ Make commander'}</button>` : ''}
+        ${board === 'commander' ? '<button class="btn sm" id="dc-uncmd">Not the commander</button>' : ''}
+        <button class="btn sm danger-text" id="dc-rm">Remove</button>
       </div>`;
     if (picking && !prints) loadPrints();
   };
@@ -141,10 +144,28 @@ export function openDeckCard({ deck, save, name, board }) {
       toast(to === 'maybe' ? `Moved ${name} to the maybeboard` : `Moved ${name} into the deck`);
       return;
     }
+    if (t.closest('#dc-cmd')) {
+      const cur = deck(), cmds = commanders(cur);
+      const done = mode => { save(setCommander(deck(), name, { from: board, mode })); m.close(); toast(mode === 'partner' ? `${name} is now a second commander` : `${name} is now the commander`); };
+      if (!cmds.length) return done('replace');
+      const q = modal(`<h3>Make ${esc(name)} the commander?</h3>
+        <p class="muted" style="margin-top:0">This deck already has ${cmds.map(c => esc(c.name)).join(' and ')}.</p>
+        <div class="col" style="display:flex;flex-direction:column;gap:8px">
+          <button class="btn primary block" data-m="replace">Replace${cmds.length === 1 ? ` ${esc(cmds[0].name)}` : ''} <span class="small">(moves into the deck)</span></button>
+          ${cmds.length < 2 ? '<button class="btn block" data-m="partner">Add as a second commander <span class="small">(Partner, Background)</span></button>' : ''}
+          <button class="btn block" data-close>Cancel</button></div>`);
+      q.el.addEventListener('click', ev => { const b = ev.target.closest('[data-m]'); if (b) { q.close(); done(b.dataset.m); } });
+      return;
+    }
+    if (t.closest('#dc-uncmd')) {
+      save(unsetCommander(deck(), name)); m.close(); toast(`${name} moved into the deck`);
+      return;
+    }
     if (t.closest('#dc-rm')) {
       const cur = deck();
       const removed = cur.cards.filter(same);
-      save({ ...cur, cards: cur.cards.filter(c => !same(c)) });
+      const left = cur.cards.filter(c => !same(c));
+      save({ ...cur, cards: left, ...(board === 'commander' ? { commander: left.find(c => c.board === 'commander')?.name || '' } : {}) });
       m.close();
       toast(`Removed ${name}`, { action: { label: 'Undo', run: () => { const now = deck(); save({ ...now, cards: [...now.cards, ...removed] }); } } });
     }
