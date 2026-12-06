@@ -59,8 +59,10 @@ export function coverage(deck) {
   const own = ownedIndex(deck.game);
   const lines = deck.cards.filter(c => c.board !== 'side' && c.board !== 'maybe').map(c => {
     const have = isBasic(c.name) ? c.qty : Math.min(c.qty, own.get(norm(c.name)) || 0);
-    const info = deck.priced?.[norm(c.name)] || null;
-    const unit = info?.price ?? null;
+    const base = deck.priced?.[norm(c.name)] || null;
+    // A chosen printing (MTG) shows its own art and price.
+    const info = c.print ? { ...(base || { name: c.name }), image: c.print.image || base?.image, key: c.print.key || base?.key } : base;
+    const unit = c.print?.price ?? base?.price ?? null;
     return { ...c, have, missing: c.qty - have, unit, info };
   });
   const total = lines.reduce((s, l) => s + l.qty, 0);
@@ -117,7 +119,7 @@ export function mtgInfo(card) {
   return {
     name: card.name, price: isFinite(price) ? price : null, image: card.image, key: card.key, buy: card.buy?.[0]?.url,
     t: card.type || '', cmc: card.cmcValue ?? card.cmc ?? 0, ci: card.colors || [], gc: !!card.gameChanger, leg: card.cmdLegality || null,
-    roles: roles(card), any: /a deck can have any number of cards named/i.test(card.oracle || ''),
+    roles: roles(card), oid: card.oracleId || null, tk: card.tokens || [], any: /a deck can have any number of cards named/i.test(card.oracle || ''),
   };
 }
 

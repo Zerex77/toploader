@@ -3,7 +3,7 @@ import { deckBox } from '../boxview.js';
 import { reduced } from '../motion.js';
 import { isPreview, getPreview, setPreview, dropPreview } from '../preview.js';
 import { $, esc, money, toast, confirmBox, timeAgo, pageHeader } from '../ui.js';
-import { getRecord, putRecord, deleteRecord, restoreRecord, addWant, batch, state } from '../store.js';
+import { getRecord, putRecord, deleteRecord, restoreRecord, addWant, batch, state, save as saveSettings } from '../store.js';
 import { coverage, priceDeck, tcgplayerMassEntry, toText, isBasic, norm, deckText } from '../decklist.js';
 import { openBuilder } from './builder.js';
 import { openHand } from './hand.js';
@@ -12,6 +12,8 @@ import { openSearch } from './add.js';
 import { modal } from '../ui.js';
 import { analyzeMtg, analyzePokemon, fetchBracketData, deckHash } from '../power.js';
 import { getPokemonMeta } from '../api/feeds.js';
+import { openDeckCard, deckTags, autoTag } from './deckcard.js';
+import { withHistory, historyHtml } from '../deckhistory.js';
 
 let meta = null, analyzing = false;
 
@@ -56,7 +58,7 @@ const deck = () => (isPreview(id) ? getPreview(id) : getRecord(id).data);
 // A preview is only kept for this session; a saved deck goes to your decks and syncs.
 const save = d => {
   if (isPreview(id)) { setPreview(id, d); queueMicrotask(refresh); return; }
-  putRecord('deck', { ...d, updatedAt: new Date().toISOString() }, id);
+  putRecord('deck', { ...withHistory(getRecord(id)?.data, d), updatedAt: new Date().toISOString() }, id);
 };
 
 async function runPricing() {
@@ -97,14 +99,21 @@ function draw() {
   const cmd = shown.filter(l => l.board === 'commander');
   const rest = shown.filter(l => l.board !== 'commander');
   const groups = new Map();
-  for (const l of rest) { const g = groupOf(d, l); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(l); }
+  const byTag = state.settings.deckGroup === 'tag';
+  for (const l of rest) {
+    const gs = byTag ? ((l.tags || []).length ? l.tags : [groupOf(d, l) === 'Lands' ? 'Lands' : 'Untagged']) : [groupOf(d, l)];
+    for (const g of gs) { if (!groups.has(g)) groups.set(g, []); groups.get(g).push(l); }
+  }
+  const tagOrder = [...deckTags(d), 'Untagged', 'Lands'];
+  const sortGroups = (a, b) => byTag ? tagOrder.indexOf(a[0]) - tagOrder.indexOf(b[0]) : ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]);
   const status = l => isBasic(l.name) ? '<span class="status have">Basic</span>'
     : l.missing === 0 ? '<span class="status have">Owned</span>'
     : l.have > 0 ? `<span class="status part">Own ${l.have} of ${l.qty}</span>` : '<span class="status miss">Missing</span>';
-  const line = l => `<div class="deck-line">
+  const line = l => `<div class="deck-line tappable" data-line="${esc(l.name)}" data-board="${esc(l.board || 'main')}">
         ${l.info?.image ? `<img src="${esc(l.info.image)}" alt="" loading="lazy" style="width:34px;height:47px;object-fit:cover;border-radius:2px">` : '<span style="width:34px;height:47px;background:var(--panel-2);border-radius:2px;display:block"></span>'}
-        <span class="n">${l.qty > 1 ? `<span class="mono muted">${l.qty}×</span> ` : ''}${l.info?.key ? `<a href="#/card/${encodeURIComponent(l.info.key)}">${esc(l.name)}</a>` : esc(l.name)}
-          ${status(l)}</span>
+        <span class="n">${l.qty > 1 ? `<span class="mono muted">${l.qty}×</span> ` : ''}${esc(l.name)}
+          ${status(l)}${l.print ? `<span class="line-print">${esc(l.print.setCode)}${l.print.finish !== 'nonfoil' ? ' ✦' : ''}${(l.print.treat || [])[0] ? ' · ' + esc(l.print.treat[0]) : ''}</span>` : ''}
+          ${(l.tags || []).length && !byTag ? `<span class="line-tags">${l.tags.map(t => `<i>${esc(t)}</i>`).join('')}</span>` : ''}</span>
         <span class="p">${l.unit != null ? money(l.unit) : '—'}</span>
         ${editing && l.board !== 'commander' ? `<button class="btn sm" data-tomaybe="${esc(l.name)}">Maybe</button>` : ''}
         ${editing ? `<button class="x" data-rm="${esc(l.name)}" aria-label="Remove ${esc(l.name)} from deck">✕</button>` : ''}
@@ -140,22 +149,29 @@ function draw() {
 
     <div class="row wrap" style="margin-top:14px">
       <button class="btn sm primary" id="k-add">+ Add cards</button>
+      <button class="btn sm" id="k-play">Playtest</button>
       <button class="btn sm" id="k-hand">Sample hand</button>
       ${isPreview(id) ? '' : '<button class="btn sm" id="k-share">Share</button>'}
       ${missing.length ? '<button class="btn sm" id="k-want">♡ Want missing</button>' : ''}
       ${editing ? '<button class="btn sm primary" id="k-done">Done editing</button>' : ''}
     </div>
 
-    <div class="tabs" id="k-filter" style="margin-top:12px">${[['all', 'All'], ['missing', `Missing ${missCount}`], ['owned', `Owned ${cv.have}`]].map(([f, l]) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="row deck-controls" style="margin-top:12px">
+      <div class="tabs" id="k-filter">${[['all', 'All'], ['missing', `Missing ${missCount}`], ['owned', `Owned ${cv.have}`]].map(([f, l]) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <span class="spacer"></span>
+      <div class="seg sm" id="k-group" role="tablist" aria-label="Group cards by">${[['type', 'Type'], ['tag', 'Tag']].map(([k, l]) => `<button role="tab" data-g="${k}" aria-selected="${(state.settings.deckGroup || 'type') === k}" class="${(state.settings.deckGroup || 'type') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    </div>
+    ${byTag && !rest.some(l => (l.tags || []).length) ? `<div class="tag-hint"><span>No tags yet. Tap a card to tag it${d.game === 'mtg' && d.priced ? ', or let Toploader suggest tags from each card\'s rules text' : ''}.</span>${d.game === 'mtg' && d.priced ? '<button class="btn sm primary" id="k-autotag">Auto-tag</button>' : ''}</div>` : ''}
     ${cmd.length ? group('Commander', cmd) : ''}
-    ${[...groups.entries()].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0])).map(([g, list]) => group(g, list)).join('') || '<p class="muted small" style="padding:10px 0">Nothing here.</p>'}
-    ${maybe.length && filter === 'all' ? `<div class="deck-group maybe-group"><h4><span>Maybeboard · ${maybe.length}</span><span class="small muted">Not counted in the deck</span></h4>${maybe.map(l => `<div class="deck-line">
+    ${[...groups.entries()].sort(sortGroups).map(([g, list]) => group(g, list)).join('') || '<p class="muted small" style="padding:10px 0">Nothing here.</p>'}
+    ${maybe.length && filter === 'all' ? `<div class="deck-group maybe-group"><h4><span>Maybeboard · ${maybe.length}</span><span class="small muted">Not counted in the deck</span></h4>${maybe.map(l => `<div class="deck-line tappable" data-line="${esc(l.name)}" data-board="maybe">
         ${l.info?.image ? `<img src="${esc(l.info.image)}" alt="" loading="lazy" style="width:34px;height:47px;object-fit:cover;border-radius:2px">` : '<span style="width:34px;height:47px;background:var(--panel-2);border-radius:2px;display:block"></span>'}
-        <span class="n">${l.info?.key ? `<a href="#/card/${encodeURIComponent(l.info.key)}">${esc(l.name)}</a>` : esc(l.name)}</span>
+        <span class="n">${esc(l.name)}</span>
         <span class="p">${l.info?.price != null ? money(l.info.price) : '—'}</span>
         <button class="btn sm" data-promote="${esc(l.name)}">+ Deck</button>
         <button class="x" data-unmaybe="${esc(l.name)}" aria-label="Remove ${esc(l.name)} from the maybeboard">✕</button>
       </div>`).join('')}</div>` : ''}
+    ${isPreview(id) ? '' : historyHtml(d)}
     ${missing.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(missing, d.game))}">Buy ${missCount} missing${d.priced ? ' · ' + money(cv.missingCost) : ''} on TCGplayer ↗</a></div>` : ''}`;
 
   root.querySelector('#k-power')?.addEventListener('click', () => openPower(d, analysis(d)));
@@ -176,8 +192,15 @@ function draw() {
     location.replace('#/deck/' + encodeURIComponent(rec.id));
   });
   root.querySelector('#k-filter').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; draw(); } };
+  root.querySelector('#k-group').onclick = e => { const b = e.target.closest('button[data-g]'); if (b) { state.settings.deckGroup = b.dataset.g; saveSettings(); draw(); } };
+  root.querySelector('#k-autotag')?.addEventListener('click', () => runAutoTag());
+  root.querySelectorAll('.deck-line.tappable').forEach(row => row.addEventListener('click', e => {
+    if (e.target.closest('button, a')) return;
+    openDeckCard({ deck, save, name: row.dataset.line, board: row.dataset.board });
+  }));
   root.querySelector('#k-add').onclick = () => openBuilder({ deck, save });
   root.querySelector('#k-hand').onclick = () => openHand(deck());
+  root.querySelector('#k-play').onclick = async () => (await import('./playtest.js')).openPlaytest(deck());
   root.querySelector('#k-share')?.addEventListener('click', () => shareDeck(deck()));
   const moveTo = (name, from, to) => {
     const cur = deck();
@@ -218,6 +241,7 @@ function deckMenu(d, missing) {
       <button data-a="share">${ic('<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 11l7.6-3.8M8.2 13l7.6 3.8"/>')}Share deck link</button>
       <button data-a="copy-all">${ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>')}Copy full decklist</button>
       <button data-a="price">${ic('<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>')}Refresh prices</button>
+      ${d.game === 'mtg' ? `<button data-a="autotag">${ic('<path d="M3 12V4h8l9 9-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/>')}Auto-tag cards</button>` : ''}
       ${d.source?.url ? `<a href="${esc(d.source.url)}" target="_blank" rel="noopener">${ic('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>')}Open original list</a>` : ''}
       ${d.game === 'mtg' ? `<a href="https://www.cardkingdom.com/builder" target="_blank" rel="noopener">${ic('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>')}Price on Card Kingdom</a>` : ''}
       <button data-a="delete" class="danger">${ic('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>')}Delete deck</button>
@@ -232,12 +256,24 @@ function deckMenu(d, missing) {
     if (a === 'copy-all') copy(deckText(deck()), 'Decklist copied');
     if (a === 'share') shareDeck(deck());
     if (a === 'price') runPricing();
+    if (a === 'autotag') runAutoTag();
     if (a === 'delete') {
       deleteRecord(id);
       location.hash = '#/decks';
       toast(`Deleted ${d.name}`, { action: { label: 'Undo', run: () => { restoreRecord(id); location.hash = '#/deck/' + encodeURIComponent(id); } } });
     }
   });
+}
+
+function runAutoTag() {
+  const cur = deck();
+  if (!cur.priced) return toast('Getting prices first, then try again.');
+  const { deck: next, count } = autoTag(cur);
+  if (!count) return toast('Every card that could be tagged already has tags.');
+  save(next);
+  state.settings.deckGroup = 'tag'; saveSettings();
+  draw();
+  toast(`Tagged ${count} cards. Tap any card to change its tags.`, { action: { label: 'Undo', run: () => save(cur) } });
 }
 
 function renameDeck(d) {

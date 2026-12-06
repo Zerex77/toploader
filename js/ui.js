@@ -85,7 +85,8 @@ export function modal(html, { onClose } = {}) {
   };
   bg.addEventListener('click', e => { if (e.target === bg) close(); });
   document.addEventListener('keydown', onKey);
-  bg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', close));
+  // Delegated, so buttons drawn into the sheet later can close it too.
+  bg.addEventListener('click', e => { if (e.target.closest?.('[data-close]')) close(); });
   // Focus the first field (not on touch, where it would pop the keyboard), else the sheet itself.
   requestAnimationFrame(() => {
     const field = matchMedia('(hover: hover)').matches && sheet.querySelector('input:not([type=hidden]):not([type=file]),textarea');
