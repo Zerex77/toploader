@@ -1244,3 +1244,8 @@ html.pt-open, html.pt-open body { overflow: hidden; }
 .cmt-form textarea { flex: 1; resize: vertical; }
 .comments { padding-bottom: 80px; }
 .cmt-form textarea { min-height: 44px; height: 64px; }
+
+/* Deck builder: your cards tab, and Add to deck from a card page */
+.b-mf button { min-height: 36px; padding: 5px 11px; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; }
+.b-mf button small { margin-top: 0; }
+.td-row .s .own { color: var(--up); font-weight: 600; }

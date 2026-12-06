@@ -90,6 +90,7 @@ function draw() {
         <div class="actions-row">
           <button class="btn primary" id="d-add">+ Add${mine.length ? ' another' : ' to collection'}</button>
           <button class="btn ${want ? 'on-want' : ''}" id="d-want" aria-pressed="${!!want}">${want ? '♥ Wanted' : '♡ Want'}</button>
+          <button class="btn" id="d-deck">+ Deck</button>
           ${buy ? `<a class="btn" target="_blank" rel="noopener" href="${esc(buy.url)}">Buy ↗</a>` : ''}
           ${mine.length && myProfile() ? `<button class="btn ${inShowcase(c.key) ? 'on-show' : ''}" id="d-show" aria-pressed="${inShowcase(c.key)}">${inShowcase(c.key) ? '★ Showcased' : '☆ Showcase'}</button>` : ''}
         </div>
@@ -118,6 +119,7 @@ function draw() {
   tilt(root.querySelector('#d-art'));
   root.querySelector('#d-add').onclick = () => openAddSheet(c, { defaults: { finish } });
   root.querySelector('#d-want').onclick = () => openWantSheet(c);
+  root.querySelector('#d-deck').onclick = async () => (await import('./todeck.js')).openToDeck(c, { finish });
   root.querySelector('#d-show')?.addEventListener('click', async e => {
     const b = e.currentTarget; b.disabled = true;
     try {
