@@ -39,7 +39,7 @@ async function oracleIdFor(d, name) {
   return found[0]?.oracleId || null;
 }
 
-export function openDeckCard({ deck, save, name, board }) {
+export function openDeckCard({ deck, save, name, board, big = false }) {
   const d0 = deck();
   const isMtg = d0.game === 'mtg';
   const same = c => c.name === name && (c.board || 'main') === board;
@@ -51,18 +51,20 @@ export function openDeckCard({ deck, save, name, board }) {
   const m = modal(`<div id="dc"></div>`);
   m.el.classList.add('dc-sheet');
   const root = m.el.querySelector('#dc');
-  let prints = null, picking = false, pickFilter = 'All', newTag = false;
+  let prints = null, picking = false, pickFilter = 'All', newTag = false, large = big;
 
   const draw = () => {
     const d = deck(), c = entry();
     const info = d.priced?.[norm(name)] || {};
     const img = c.print?.image || info.image;
+    const imgL = c.print?.image || info.imageLarge || info.image;
     const unit = c.print?.price ?? info.price;
     const tags = deckTags(d);
     const mine = new Set(c.tags || []);
     root.innerHTML = `
+      ${large && imgL ? `<button type="button" class="dc-big" id="dc-big" aria-label="Show smaller"><img src="${esc(imgL)}" alt="${esc(name)}"></button>` : ''}
       <div class="dc-head">
-        <div class="dc-art">${img ? `<img src="${esc(img)}" alt="">` : ''}</div>
+        ${large && imgL ? '' : `<button type="button" class="dc-art" id="dc-grow" aria-label="Show ${esc(name)} larger">${img ? `<img src="${esc(img)}" alt="">` : ''}</button>`}
         <div class="grow">
           <h3 style="margin:0">${esc(name)} <button class="btn sm" data-close>Done</button></h3>
           <div class="small muted">${c.qty > 1 ? `${c.qty} copies · ` : ''}${board === 'commander' ? 'Commander' : board === 'maybe' ? 'Maybeboard' : 'In the deck'}</div>
@@ -125,6 +127,8 @@ export function openDeckCard({ deck, save, name, board }) {
     const pk = t.closest('[data-pk]');
     if (pk) { const p = prints.find(x => x.key === pk.dataset.pk); if (p) chooseFinish(p); return; }
     if (t.closest('#dc-default')) { update(c => { delete c.print; return c; }); picking = false; return draw(); }
+    if (t.closest('#dc-grow')) { large = true; return draw(); }
+    if (t.closest('#dc-big')) { large = false; return draw(); }
     const tag = t.closest('[data-tag]');
     if (tag) {
       const v = tag.dataset.tag;

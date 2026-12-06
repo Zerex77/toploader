@@ -97,7 +97,7 @@ export async function priceDeck(deck, onProgress) {
       let best = null;
       const same = pool.filter(card => norm(card.name) === norm(c.name));
       for (const card of same) {
-        for (const v of card.variants) if (v.market != null && (!best || v.market < best.price)) best = { name: card.name, price: v.market, image: card.image, key: card.key, buy: card.buy?.[0]?.url };
+        for (const v of card.variants) if (v.market != null && (!best || v.market < best.price)) best = { name: card.name, price: v.market, image: card.image, imageLarge: card.imageLarge || null, key: card.key, buy: card.buy?.[0]?.url };
       }
       const ref = same[0];
       if (!best && ref) best = { name: ref.name, price: null, image: ref.image, key: ref.key };
@@ -120,7 +120,7 @@ export function mtgInfo(card) {
   return {
     name: card.name, price: isFinite(price) ? price : null, image: card.image, key: card.key, buy: card.buy?.[0]?.url,
     t: card.type || '', cmc: card.cmcValue ?? card.cmc ?? 0, ci: card.colors || [], gc: !!card.gameChanger, leg: card.cmdLegality || null,
-    roles: roles(card), oid: card.oracleId || null, tk: card.tokens || [], any: /a deck can have any number of cards named/i.test(card.oracle || ''),
+    mc: card.manaCost || '', roles: roles(card), oid: card.oracleId || null, tk: card.tokens || [], any: /a deck can have any number of cards named/i.test(card.oracle || ''),
   };
 }
 

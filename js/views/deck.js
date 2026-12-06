@@ -31,7 +31,7 @@ export function render(el, param) {
   if (takeBuilder(id)) setTimeout(() => root.isConnected && openBuilder({ deck, save }), 250);
   loadComm(rec.data);
   // Older decks were priced before stats existed: price again to get card types, costs and roles.
-  const stale = rec.data.priced && Object.values(rec.data.priced).some(x => x && (rec.data.game === 'mtg' ? x.t === undefined : x.cat === undefined));
+  const stale = rec.data.priced && Object.values(rec.data.priced).some(x => x && (rec.data.game === 'mtg' ? (x.t === undefined || x.mc === undefined) : x.cat === undefined));
   if (!rec.data.priced || stale) runPricing(); else analyze();
 }
 
@@ -110,33 +110,54 @@ function draw() {
   const cv = coverage(d);
   box?.update(boxCards(d, cv));
   const missing = cv.lines.filter(l => l.missing > 0 && !isBasic(l.name));
-  const shown = cv.lines.filter(l => filter === 'all' || (filter === 'missing' ? l.missing > 0 && !isBasic(l.name) : l.have > 0))
-    .sort((a, b) => (b.missing > 0) - (a.missing > 0) || (b.unit ?? 0) - (a.unit ?? 0));
+  const sortBy = state.settings.deckSort || 'cmc';
+  const view = state.settings.deckView || 'list';
+  const cmcOf = l => (l.info?.cmc ?? 0);
+  const isLand = l => /\bLand\b/.test(l.info?.t || '') && !/^(Instant|Sorcery)/.test(l.info?.t || '') || (d.game === 'mtg' && isBasic(l.name));
+  const sorter = (a, b) => sortBy === 'name' ? a.name.localeCompare(b.name)
+    : sortBy === 'price' ? (b.unit ?? -1) - (a.unit ?? -1) || a.name.localeCompare(b.name)
+    : (isLand(a) - isLand(b)) || cmcOf(a) - cmcOf(b) || a.name.localeCompare(b.name);
+  const shown = cv.lines.filter(l => filter === 'all' || (filter === 'missing' ? l.missing > 0 && !isBasic(l.name) : l.have > 0)).sort(sorter);
   const cmd = shown.filter(l => l.board === 'commander');
   const rest = shown.filter(l => l.board !== 'commander');
   const groups = new Map();
-  const byTag = state.settings.deckGroup === 'tag';
+  const groupMode = state.settings.deckGroup || 'type';
+  const byTag = groupMode === 'tag';
+  const costGroup = l => isLand(l) ? 'Lands' : d.game === 'pokemon' ? groupOf(d, l) : `${cmcOf(l) >= 7 ? '7+' : Math.floor(cmcOf(l))} mana`;
   for (const l of rest) {
-    const gs = byTag ? ((l.tags || []).length ? l.tags : [groupOf(d, l) === 'Lands' ? 'Lands' : 'Untagged']) : [groupOf(d, l)];
+    const gs = byTag ? ((l.tags || []).length ? l.tags : [groupOf(d, l) === 'Lands' ? 'Lands' : 'Untagged']) : groupMode === 'cost' ? [costGroup(l)] : [groupOf(d, l)];
     for (const g of gs) { if (!groups.has(g)) groups.set(g, []); groups.get(g).push(l); }
   }
   const tagOrder = [...deckTags(d), 'Untagged', 'Lands'];
-  const sortGroups = (a, b) => byTag ? tagOrder.indexOf(a[0]) - tagOrder.indexOf(b[0]) : ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]);
-  const status = l => isBasic(l.name) ? '<span class="status have">Basic</span>'
-    : l.missing === 0 ? '<span class="status have">Owned</span>'
-    : l.have > 0 ? `<span class="status part">Own ${l.have} of ${l.qty}</span>` : '<span class="status miss">Missing</span>';
-  const line = l => `<div class="deck-line tappable" data-line="${esc(l.name)}" data-board="${esc(l.board || 'main')}">
-        ${l.info?.image ? `<img src="${esc(l.info.image)}" alt="" loading="lazy" style="width:34px;height:47px;object-fit:cover;border-radius:2px">` : '<span style="width:34px;height:47px;background:var(--panel-2);border-radius:2px;display:block"></span>'}
-        <span class="n">${l.qty > 1 ? `<span class="mono muted">${l.qty}×</span> ` : ''}${esc(l.name)}
-          ${status(l)}${l.print ? `<span class="line-print">${esc(l.print.setCode)}${l.print.finish !== 'nonfoil' ? ' ✦' : ''}${(l.print.treat || [])[0] ? ' · ' + esc(l.print.treat[0]) : ''}</span>` : ''}
+  const costOrder = g => g === 'Lands' ? 99 : parseInt(g, 10);
+  const sortGroups = (a, b) => byTag ? tagOrder.indexOf(a[0]) - tagOrder.indexOf(b[0]) : groupMode === 'cost' ? costOrder(a[0]) - costOrder(b[0]) : ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]);
+  const ownBadge = l => isBasic(l.name) ? '' : l.missing === 0 ? '' : l.have > 0 ? `<span class="need part">${l.have}/${l.qty}</span>` : '<span class="need">Need</span>';
+  const status = l => isBasic(l.name) ? ''
+    : l.missing === 0 ? '<span class="own-dot" title="Owned" aria-label="Owned"></span>'
+    : l.have > 0 ? `<span class="own-dot part" title="You own ${l.have} of ${l.qty}" aria-label="You own ${l.have} of ${l.qty}"></span>` : '<span class="own-dot miss" title="Missing" aria-label="Missing"></span>';
+  const img = l => l.print?.image || l.info?.image || '';
+  const big = l => l.print?.image || l.info?.imageLarge || l.info?.image || '';
+  const line = l => `<div class="deck-line tappable compact" data-line="${esc(l.name)}" data-board="${esc(l.board || 'main')}">
+        <span class="q">${l.qty > 1 || isBasic(l.name) ? l.qty : ''}</span>
+        <span class="n"><span class="nm">${esc(l.name)}</span>${l.print ? `<span class="line-print">${esc(l.print.setCode)}${l.print.finish !== 'nonfoil' ? ' ✦' : ''}</span>` : ''}
           ${(l.tags || []).length && !byTag ? `<span class="line-tags">${l.tags.map(t => `<i>${esc(t)}</i>`).join('')}</span>` : ''}</span>
-        <span class="p">${l.unit != null ? money(l.unit) : '—'}</span>
+        ${status(l)}
+        ${d.game === 'mtg' ? `<span class="mc">${manaHtml(l.info?.mc, l.info?.cmc, isLand(l))}</span>` : ''}
+        <span class="p">${l.unit != null ? money(l.unit) : ''}</span>
         ${editing && l.board !== 'commander' ? `<button class="btn sm" data-tomaybe="${esc(l.name)}">Maybe</button>` : ''}
         ${editing ? `<button class="x" data-rm="${esc(l.name)}" aria-label="Remove ${esc(l.name)} from deck">✕</button>` : ''}
       </div>`;
+  const tile = (l, cls) => `<button type="button" class="${cls} tappable-card${!isBasic(l.name) && l.missing > 0 ? (l.have > 0 ? ' is-part' : ' is-need') : ''}" data-line="${esc(l.name)}" data-board="${esc(l.board || 'main')}" aria-label="${esc(l.name)}${l.qty > 1 ? `, ${l.qty} copies` : ''}">
+      ${img(l) ? `<img src="${esc(view === 'stacks' ? big(l) : img(l))}" alt="" loading="lazy" draggable="false">` : `<span class="ph-name">${esc(l.name)}</span>`}
+      ${l.qty > 1 ? `<span class="qb">×${l.qty}</span>` : ''}${ownBadge(l)}</button>`;
+  const groupHead = (title, list) => `<h4><span>${title} · ${list.reduce((n, l) => n + l.qty, 0)}</span><span class="mono">${money(list.reduce((t, l) => t + (l.unit ?? 0) * l.qty, 0), { cents: false })}</span></h4>`;
+  const group = (title, list) => view === 'stacks'
+    ? `<div class="stack-col">${groupHead(title, list)}<div class="stack">${list.map(l => tile(l, 'st-card')).join('')}</div></div>`
+    : view === 'grid'
+      ? `<div class="deck-group">${groupHead(title, list)}<div class="dgrid">${list.map(l => tile(l, 'dg-card')).join('')}</div></div>`
+      : `<div class="deck-group">${groupHead(title, list)}${list.map(line).join('')}</div>`;
   const missCount = missing.reduce((n, l) => n + l.missing, 0);
   const maybe = d.cards.filter(c => c.board === 'maybe').map(c => ({ ...c, info: d.priced?.[norm(c.name)] || null }));
-  const group = (title, list) => `<div class="deck-group"><h4><span>${title} · ${list.reduce((n, l) => n + l.qty, 0)}</span><span class="mono">${money(list.reduce((t, l) => t + (l.unit ?? 0) * l.qty, 0), { cents: false })}</span></h4>${list.map(line).join('')}</div>`;
   root.innerHTML = `
     <div class="deck-top">
       <a class="icon-btn" href="#/decks" data-back aria-label="Back to decks"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
@@ -165,6 +186,7 @@ function draw() {
     <div class="progress" style="margin-top:8px" role="progressbar" aria-valuenow="${Math.round(cv.pct * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="Cards owned"><i style="width:${(cv.pct * 100).toFixed(1)}%"></i></div>
     <p class="small muted" style="margin:6px 0 0">${d.priced ? `Whole deck is worth about ${money(cv.fullCost, { cents: false })}.` : pricing ? 'Getting prices…' : ''}</p>
     ${d.priced && !pricing ? powerCard(analysis(d)) : ''}
+    ${d.priced && !pricing && d.game === 'mtg' ? curveStrip(analysis(d)) : ''}
 
     <div class="row wrap" style="margin-top:14px">
       <button class="btn sm primary" id="k-add">+ Add cards</button>
@@ -180,11 +202,18 @@ function draw() {
     <div class="row deck-controls" style="margin-top:12px">
       <div class="tabs" id="k-filter">${[['all', 'All'], ['missing', `Missing ${missCount}`], ['owned', `Owned ${cv.have}`]].map(([f, l]) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${l}</button>`).join('')}</div>
       <span class="spacer"></span>
-      <div class="seg sm" id="k-group" role="tablist" aria-label="Group cards by">${[['type', 'Type'], ['tag', 'Tag']].map(([k, l]) => `<button role="tab" data-g="${k}" aria-selected="${(state.settings.deckGroup || 'type') === k}" class="${(state.settings.deckGroup || 'type') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="seg sm icon-seg" id="k-view" role="tablist" aria-label="Show cards as">${[['list', 'List', '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>'], ['stacks', 'Stacks', '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="7" height="18" rx="1.5"/><rect x="13" y="3" width="7" height="18" rx="1.5"/><path d="M4 7h7M4 11h7M13 7h7"/></svg>'], ['grid', 'Grid', '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.2"/><rect x="13" y="4" width="7" height="7" rx="1.2"/><rect x="4" y="13" width="7" height="7" rx="1.2"/><rect x="13" y="13" width="7" height="7" rx="1.2"/></svg>']].map(([k, l, ic]) => `<button role="tab" data-v="${k}" aria-label="${l}" title="${l}" aria-selected="${view === k}" class="${view === k ? 'on' : ''}">${ic}</button>`).join('')}</div>
+    </div>
+    <div class="row deck-controls view-row">
+      <label class="mini-select"><span class="sr-only">Group by</span><select id="k-group" aria-label="Group by">${[['type', 'By type'], ...(d.game === 'mtg' ? [['cost', 'By mana value']] : []), ['tag', 'By tag']].map(([k, l]) => `<option value="${k}" ${groupMode === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="mini-select"><span class="sr-only">Sort by</span><select id="k-sort" aria-label="Sort by">${[['cmc', d.game === 'mtg' ? 'Mana value' : 'Default'], ['name', 'Name'], ['price', 'Price']].map(([k, l]) => `<option value="${k}" ${sortBy === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     </div>
     ${byTag && !rest.some(l => (l.tags || []).length) ? `<div class="tag-hint"><span>No tags yet. Tap a card to tag it${d.game === 'mtg' && d.priced ? ', or let Toploader suggest tags from each card\'s rules text' : ''}.</span>${d.game === 'mtg' && d.priced ? '<button class="btn sm primary" id="k-autotag">Auto-tag</button>' : ''}</div>` : ''}
+    ${view === 'stacks' && missCount && filter !== 'owned' ? '<p class="stack-legend"><i></i> Red edge: you don’t own it yet. Tap any card to see it big.</p>' : view !== 'list' ? '<p class="stack-legend">Tap any card to see it big.</p>' : ''}
+    <div class="deck-cards view-${view}">
     ${cmd.length ? group(cmd.length > 1 ? 'Commanders' : 'Commander', cmd) : d.game === 'mtg' && filter === 'all' && !isPreview(id) && rest.length ? `<div class="deck-group cmd-empty"><h4><span>Commander</span></h4><div class="cmd-hint"><span>No commander set. Pick one so it leads the list and fronts the deck box.</span><button class="btn sm primary" id="k-pickcmd">Choose</button></div></div>` : ''}
     ${[...groups.entries()].sort(sortGroups).map(([g, list]) => group(g, list)).join('') || '<p class="muted small" style="padding:10px 0">Nothing here.</p>'}
+    </div>
     ${maybe.length && filter === 'all' ? `<div class="deck-group maybe-group"><h4><span>Maybeboard · ${maybe.length}</span><span class="small muted">Not counted in the deck</span></h4>${maybe.map(l => `<div class="deck-line tappable" data-line="${esc(l.name)}" data-board="maybe">
         ${l.info?.image ? `<img src="${esc(l.info.image)}" alt="" loading="lazy" style="width:34px;height:47px;object-fit:cover;border-radius:2px">` : '<span style="width:34px;height:47px;background:var(--panel-2);border-radius:2px;display:block"></span>'}
         <span class="n">${esc(l.name)}</span>
@@ -217,7 +246,11 @@ function draw() {
     location.replace('#/deck/' + encodeURIComponent(rec.id));
   });
   root.querySelector('#k-filter').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; draw(); } };
-  root.querySelector('#k-group').onclick = e => { const b = e.target.closest('button[data-g]'); if (b) { state.settings.deckGroup = b.dataset.g; saveSettings(); draw(); } };
+  root.querySelector('#k-group').onchange = e => { state.settings.deckGroup = e.target.value; saveSettings(); draw(); };
+  root.querySelector('#k-sort').onchange = e => { state.settings.deckSort = e.target.value; saveSettings(); draw(); };
+  root.querySelector('#k-view').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) { state.settings.deckView = b.dataset.v; saveSettings(); draw(); } };
+  root.querySelector('#k-curve')?.addEventListener('click', () => openPower(deck(), analysis(deck())));
+  root.querySelectorAll('.tappable-card').forEach(c => c.addEventListener('click', () => openDeckCard({ deck, save, name: c.dataset.line, board: c.dataset.board, big: true })));
   root.querySelector('#k-autotag')?.addEventListener('click', () => runAutoTag());
   root.querySelectorAll('.deck-line.tappable').forEach(row => row.addEventListener('click', e => {
     if (e.target.closest('button, a')) return;
@@ -396,6 +429,30 @@ async function copy(text, msg) {
 }
 
 /* ---------- power & stats ---------- */
+
+// Mana symbols from a cost like "{2}{W}{U/B}". Lands show nothing; unknown costs show the mana value.
+function manaHtml(mc, cmc, land) {
+  if (land) return '';
+  if (!mc) return cmc != null ? `<i class="ms ms-n">${cmc}</i>` : '';
+  const syms = mc.split(' // ')[0].match(/\{[^}]+\}/g) || [];
+  return syms.map(t => {
+    const v = t.slice(1, -1).toUpperCase();
+    if (/^[WUBRGC]$/.test(v)) return `<i class="ms ms-${v.toLowerCase()}">${v === 'C' ? '◇' : ''}</i>`;
+    if (/^[WUBRG]\/[WUBRGP]$/.test(v)) { const [a, b] = v.split('/'); return `<i class="ms ms-h" style="--a:var(--m-${a.toLowerCase()});--b:var(--m-${b === 'P' ? a.toLowerCase() : b.toLowerCase()})">${b === 'P' ? 'φ' : ''}</i>`; }
+    return `<i class="ms ms-n">${esc(v)}</i>`;
+  }).join('');
+}
+
+// Small always-visible stats: mana curve, average, colors. Tap for the full breakdown.
+function curveStrip(a) {
+  const max = Math.max(1, ...a.curve);
+  const pipTotal = Object.values(a.pips).reduce((t, n) => t + n, 0) || 1;
+  return `<button class="curve-strip" id="k-curve" aria-label="Mana curve, average ${a.avgCmc.toFixed(2)}. Tap for deck stats">
+    <div class="cs-bars">${a.curve.map((n, i) => `<div><b>${n || ''}</b><i style="height:${Math.max(n ? 3 : 0, (n / max) * 34)}px"></i><span>${i === 7 ? '7+' : i}</span></div>`).join('')}</div>
+    <div class="cs-side"><div class="cs-avg"><b class="mono">${a.avgCmc.toFixed(2)}</b><span>avg mana value</span></div>
+      <div class="cs-pips">${['W', 'U', 'B', 'R', 'G'].filter(c => a.pips[c]).map(c => `<i class="ms ms-${c.toLowerCase()}" style="flex:${a.pips[c] / pipTotal}"></i>`).join('')}</div>
+      <span class="cs-more">Stats ›</span></div></button>`;
+}
 
 function powerCard(a) {
   const issues = a.checks.filter(c => !c.ok).length;
