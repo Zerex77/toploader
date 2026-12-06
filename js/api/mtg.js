@@ -141,7 +141,7 @@ export function normMtg(c) {
     gameChanger: !!c.game_changer, manaCost: c.mana_cost || c.card_faces?.[0]?.mana_cost || '',
     oracle: (c.oracle_text ?? (c.card_faces || []).map(f => f.oracle_text).join('\n')) || '',
     produced: c.produced_mana || null, cmcValue: c.cmc, isCommander: /Legendary.*Creature|can be your commander/i.test((c.type_line || '') + ' ' + (c.oracle_text || '')),
-    variants, trend: null,
+    variants, trend: null, treat: treatments(c), artist: c.artist || '',
     buy: [
       pu.tcgplayer && { name: 'TCGplayer', url: pu.tcgplayer },
       { name: 'Card Kingdom', url: `https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D=${encodeURIComponent(c.name)}` },
@@ -153,3 +153,38 @@ export function normMtg(c) {
 }
 
 const num = v => (v == null ? null : Number(v));
+
+// What makes a printing look different: borderless, showcase, extended art, retro frame, special foils…
+const PROMO_LABEL = { serialized: 'Serialized', textured: 'Textured foil', surgefoil: 'Surge foil', galaxyfoil: 'Galaxy foil', halofoil: 'Halo foil', confettifoil: 'Confetti foil', gilded: 'Gilded foil', stepandcompleat: 'Step-and-compleat foil', oilslick: 'Oil slick foil', neonink: 'Neon ink', rainbowfoil: 'Rainbow foil', doublerainbow: 'Double rainbow', fracturefoil: 'Fracture foil', ripplefoil: 'Ripple foil', manafoil: 'Mana foil', firstplacefoil: 'First place foil', raisedfoil: 'Raised foil', prerelease: 'Prerelease', promopack: 'Promo pack', buyabox: 'Buy-a-box', bundle: 'Bundle', judgegift: 'Judge promo', fnm: 'FNM', datestamped: 'Prerelease' };
+export function treatments(c) {
+  const t = [];
+  const fx = c.frame_effects || [];
+  if (c.border_color === 'borderless') t.push('Borderless');
+  if (fx.includes('showcase')) t.push('Showcase');
+  if (fx.includes('extendedart')) t.push('Extended art');
+  if (c.full_art && c.border_color !== 'borderless') t.push('Full art');
+  if (c.frame === '1993' || c.frame === '1997') t.push('Retro frame');
+  if (fx.includes('inverted')) t.push('Inverted');
+  if (c.textless) t.push('Textless');
+  const pt = (c.promo_types || []).map(p => PROMO_LABEL[p]).filter(Boolean);
+  for (const p of pt) if (!t.includes(p)) t.push(p);
+  if (c.promo && !pt.length) t.push('Promo');
+  return t;
+}
+
+// Every paper printing of a card (newest first), by its Oracle ID. Cached for the session.
+const printCache = new Map();
+export async function mtgPrintings(oracleId) {
+  if (!oracleId) return [];
+  if (printCache.has(oracleId)) return printCache.get(oracleId);
+  const out = [];
+  let data = await get(`/cards/search?q=${encodeURIComponent(`oracleid:${oracleId} game:paper`)}&unique=prints&order=released&dir=desc`);
+  for (let page = 0; data && page < 4; page++) {
+    out.push(...(data.data || []).map(normMtg));
+    if (!data.has_more || !data.next_page) break;
+    await throttle();
+    data = await fetch(data.next_page).then(r => r.ok ? r.json() : null).catch(() => null);
+  }
+  printCache.set(oracleId, out);
+  return out;
+}

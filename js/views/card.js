@@ -3,7 +3,7 @@ import { esc, money, pct, sparkline, gameChip, pageHeader, errorState, toast } f
 import { myProfile, inShowcase, toggleShowcase } from '../social.js';
 import { card as cached, cacheCard, wantFor, items, unitValue, itemTotal, localHistory, serverHistory } from '../store.js';
 import { pokemonByIds } from '../api/pokemon.js';
-import { mtgCollection } from '../api/mtg.js';
+import { mtgCollection, mtgPrintings } from '../api/mtg.js';
 import { finishLabel } from '../api/cards.js';
 import { openAddSheet, openEditItem, resultRow } from './add.js';
 import { takeScanResult } from '../scanstate.js';
@@ -12,9 +12,10 @@ import { modal } from '../ui.js';
 import { tilt } from '../motion.js';
 
 let root, key, finish, remote = [];
+let printFilter = 'All', printsAll = false;
 
 export async function render(el, param) {
-  root = el; key = param; remote = [];
+  root = el; key = param; remote = []; printFilter = 'All'; printsAll = false;
   let c = cached(key);
   if (!c) {
     root.innerHTML = '<div class="skeleton" style="height:300px"></div>';
@@ -77,6 +78,7 @@ function draw() {
         <div class="row wrap">${gameChip(c.game)}${c.rarity ? `<span class="chip">${esc(c.rarity)}</span>` : ''}</div>
         <h1 style="margin-top:8px">${esc(c.name)}</h1>
         <p class="sub" style="margin-bottom:0">${esc(c.set || '')} · #${esc(c.number || '')}${c.setTotal ? '/' + esc(c.setTotal) : ''}${c.released ? ' · ' + esc(c.released.slice(0, 4)) : ''}</p>
+        ${(c.treat || []).length || c.artist ? `<div class="treat-row">${(c.treat || []).map(t => `<span class="treat">${esc(t)}</span>`).join('')}${c.artist ? `<span class="small muted">Art by ${esc(c.artist)}</span>` : ''}</div>` : ''}
 
         <div class="price-hero"><span class="big" id="d-price">${cur?.market != null ? money(cur.market) : '—'}</span>
           <span class="small muted">market price${vs.length > 1 && cur ? ' · ' + esc(cur.label || finishLabel(c.game, cur.finish)) : ''}</span>
@@ -92,6 +94,7 @@ function draw() {
           ${mine.length && myProfile() ? `<button class="btn ${inShowcase(c.key) ? 'on-show' : ''}" id="d-show" aria-pressed="${inShowcase(c.key)}">${inShowcase(c.key) ? '★ Showcased' : '☆ Showcase'}</button>` : ''}
         </div>
         ${want?.target != null ? `<p class="small muted" style="margin:0">You'll get an alert at ${money(want.target)} or less.</p>` : ''}
+        ${c.game === 'mtg' && c.oracleId ? '<div id="d-prints"><h2>Printings &amp; variants</h2><div class="skeleton" style="height:120px"></div></div>' : ''}
 
         <h2>Price history</h2>
         <div class="panel"><div style="height:120px" id="d-chart"></div><div class="small muted" id="d-chart-cap" style="margin-top:8px"></div></div>
@@ -136,6 +139,43 @@ function draw() {
   root.querySelector('.own-summary')?.addEventListener('click', e => { e.preventDefault(); root.querySelector('#d-copies')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   root.querySelectorAll('[data-id]').forEach(row => row.onclick = () => openEditItem(mine.find(i => i.id === row.dataset.id)));
   drawChart();
+  if (c.game === 'mtg' && c.oracleId) drawPrints(c);
+}
+
+// MTG: every printing of this card — borderless, showcase, extended art, retro frames, promos.
+async function drawPrints(c) {
+  const box = root.querySelector('#d-prints');
+  let prints;
+  try { prints = await mtgPrintings(c.oracleId); } catch { prints = null; }
+  if (!box?.isConnected) return;
+  if (!prints?.length) { box.innerHTML = ''; return; }
+  const owned = new Map();
+  for (const i of items()) if (i.game === 'mtg') owned.set(i.key, (owned.get(i.key) || 0) + (i.qty || 1));
+  const tags = new Map();
+  for (const p of prints) for (const t of (p.treat || [])) tags.set(t, (tags.get(t) || 0) + 1);
+  const regular = prints.filter(p => !(p.treat || []).length).length;
+  const ownedN = prints.filter(p => owned.has(p.key)).length;
+  const chips = [['All', prints.length], ...(regular && tags.size ? [['Regular', regular]] : []), ...[...tags.entries()].sort((a, b) => b[1] - a[1]), ...(ownedN ? [['Yours', ownedN]] : [])];
+  if (!chips.some(([k]) => k === printFilter)) printFilter = 'All';
+  const shown = prints.filter(p => printFilter === 'All' || (printFilter === 'Regular' ? !(p.treat || []).length : printFilter === 'Yours' ? owned.has(p.key) : (p.treat || []).includes(printFilter)));
+  const LIMIT = 18;
+  const list = printsAll ? shown : shown.slice(0, LIMIT);
+  const price = p => { const v = (p.variants || []).find(x => x.finish === 'nonfoil' && x.market != null) || (p.variants || []).find(x => x.market != null); return v ? money(v.market, { cents: v.market < 100 }) + (v.finish !== 'nonfoil' ? ' ✦' : '') : ''; };
+  box.innerHTML = `<h2>Printings &amp; variants <small>${prints.length}</small></h2>
+    ${chips.length > 1 ? `<div class="pills pr-chips" role="tablist" aria-label="Filter printings">${chips.map(([k, n]) => `<button type="button" role="tab" aria-selected="${k === printFilter}" class="${k === printFilter ? 'on' : ''}" data-pf="${esc(k)}">${esc(k)}<small>${n}</small></button>`).join('')}</div>` : ''}
+    <div class="pr-grid">${list.map(p => `<a class="pr-tile${p.key === c.key ? ' here' : ''}" href="#/card/${encodeURIComponent(p.key)}" data-pk="${esc(p.key)}" title="${esc(`${p.set} #${p.number}`)}">
+      <span class="btile pr${owned.has(p.key) ? '' : ' none'}">${p.image ? `<img loading="lazy" src="${esc(p.image)}" alt="${esc(`${p.name}, ${p.set}`)}">` : `<span class="ph">${esc(p.set)}</span>`}
+        ${owned.has(p.key) ? `<span class="qty">${owned.get(p.key) > 1 ? '×' + owned.get(p.key) : '✓'}</span>` : ''}${p.key === c.key ? '<span class="here-tag">Viewing</span>' : ''}</span>
+      <span class="pr-meta"><b>${esc(p.setCode)} · ${esc(p.number)}</b><i>${esc((p.treat || [])[0] || (p.released || '').slice(0, 4))}</i><em>${price(p)}</em></span></a>`).join('')}</div>
+    ${shown.length > LIMIT && !printsAll ? `<button class="btn ghost pr-more" id="pr-more">Show all ${shown.length}</button>` : ''}
+    <p class="small muted" style="margin-top:6px">✦ foil-only price. Gold frame = in your collection.</p>`;
+  box.onclick = e => {
+    const chip = e.target.closest('[data-pf]');
+    if (chip) { printFilter = chip.dataset.pf; printsAll = false; return drawPrints(c); }
+    if (e.target.closest('#pr-more')) { printsAll = true; return drawPrints(c); }
+    const t = e.target.closest('[data-pk]');
+    if (t) { const p = prints.find(x => x.key === t.dataset.pk); if (p) cacheCard(p); }
+  };
 }
 
 // Arrived from the scanner: offer the add sheet right away, plus a way out if it picked wrong.

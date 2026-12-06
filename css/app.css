@@ -1115,3 +1115,23 @@ html, body { transition: background-color .35s ease; }
 .al-check { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); box-shadow: 0 3px 0 var(--gold-edge, #9F792C); }
 .al-check svg { width: 34px; height: 34px; fill: none; stroke: #101820; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .al-form { display: flex; flex-direction: column; gap: 10px; }
+
+/* MTG printings & variants on the card page */
+.treat-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.treat { font: 700 10.5px var(--f-mono); letter-spacing: .6px; text-transform: uppercase; padding: 3px 8px; border-radius: 99px; background: var(--gold); color: #101820; }
+.pr-chips { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; margin: 0 -16px 10px; padding: 0 16px 4px; }
+.pr-chips::-webkit-scrollbar { display: none; }
+.pr-chips button { flex: none; }
+.pr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 14px 10px; }
+.pr-tile { display: flex; flex-direction: column; gap: 6px; color: var(--text); min-width: 0; }
+.pr-tile .btile.pr.none { box-shadow: 0 2px 6px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--line); }
+.pr-tile.here .btile { outline: 3px solid var(--accent); outline-offset: 2px; }
+.here-tag { position: absolute; left: 50%; bottom: 5px; transform: translateX(-50%); font: 700 8.5px var(--f-mono); letter-spacing: 1px; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; background: var(--accent); color: #fff; white-space: nowrap; }
+.pr-meta { display: flex; flex-direction: column; line-height: 1.25; font-size: 11.5px; min-width: 0; }
+.pr-meta b { font: 700 11px var(--f-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-meta i { font-style: normal; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-meta em { font-style: normal; font-family: var(--f-mono); color: var(--text-2); }
+.pr-more { width: 100%; margin-top: 12px; }
+.detail > * { min-width: 0; }
+#d-prints { max-width: 100%; overflow: hidden; }
+#d-prints .pr-chips { margin: 0 0 10px; padding: 0 0 4px; }
