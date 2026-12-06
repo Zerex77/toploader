@@ -1,0 +1,43 @@
+:root { --bg: #0C1317; --panel: #16212A; --line: #26343E; --text: #E9EEF0; --text-2: #C9D2D6; --muted: #8F9CA3; --teal: #00788A; --teal-edge: #00505C; --gold: #D7A22A; --gold-edge: #9F792C; --edge: #070C0F; }
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--text); font: 16px/1.6 'Inter Tight', system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; background: radial-gradient(120% 60% at 50% -10%, rgba(0, 120, 138, .28), transparent 60%), var(--bg); }
+a { color: #4CC3D1; }
+.wrap { max-width: 720px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 20px calc(48px + env(safe-area-inset-bottom)); }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font: 700 15px 'Space Mono', monospace; letter-spacing: 1.5px; text-transform: uppercase; }
+.brand svg { width: 34px; height: 34px; }
+.brand .front { fill: var(--teal); } .brand .back2 { fill: var(--gold); } .brand .t { fill: #fff; }
+h1 { font-size: clamp(34px, 8vw, 52px); line-height: 1.05; letter-spacing: -1.5px; margin: 48px 0 14px; font-weight: 800; }
+h1 em { font-style: normal; color: var(--gold); }
+h2 { font-size: 20px; margin: 34px 0 8px; letter-spacing: -.3px; }
+p, li { color: var(--text-2); }
+.lede { font-size: 18px; color: var(--text-2); max-width: 540px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 14px 20px; border-radius: 14px; font: 700 16px 'Inter Tight', sans-serif; text-decoration: none; border: 0; cursor: pointer; }
+.btn.primary { background: var(--teal); color: #fff; box-shadow: 0 3px 0 var(--teal-edge); }
+.btn.gold { background: var(--gold); color: #101820; box-shadow: 0 3px 0 var(--gold-edge); }
+.btn.ghost { background: var(--panel); color: var(--text); box-shadow: 0 2px 0 var(--edge), inset 0 0 0 1px var(--line); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 34px; }
+.card { background: var(--panel); border-radius: 16px; padding: 16px; box-shadow: 0 2px 0 var(--edge), inset 0 0 0 1px var(--line); }
+.card b { display: block; color: var(--text); margin-bottom: 4px; }
+.card p { margin: 0; font-size: 14.5px; }
+.fan { position: relative; height: 210px; margin: 26px 0 8px; }
+.fan i { position: absolute; left: 50%; bottom: 0; width: 120px; height: 168px; border-radius: 12px; transform-origin: 50% 110%; box-shadow: 0 14px 28px rgba(0,0,0,.45); }
+.fan i:nth-child(1) { background: #1D2A33; transform: translateX(-50%) rotate(-18deg); }
+.fan i:nth-child(2) { background: var(--gold); transform: translateX(-50%) rotate(16deg); }
+.fan i:nth-child(3) { background: linear-gradient(160deg, #0B8A9C, var(--teal)); transform: translateX(-50%); display: grid; place-items: center; }
+.fan i:nth-child(3)::after { content: 'T'; font: 800 72px 'Inter Tight', sans-serif; color: #fff; }
+footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+footer a { color: var(--muted); }
+.handoff { display: none; text-align: center; margin-top: 12vh; }
+.handoff .check { width: 76px; height: 76px; border-radius: 50%; margin: 0 auto 18px; display: grid; place-items: center; background: var(--gold); box-shadow: 0 3px 0 var(--gold-edge); }
+.handoff .check svg { width: 40px; height: 40px; fill: none; stroke: #101820; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.handoff h1 { margin: 0 0 10px; font-size: 32px; }
+.handoff p { max-width: 340px; margin: 0 auto 22px; }
+.handoff .btn { width: min(340px, 100%); margin-bottom: 10px; }
+.handoff small { display: block; color: var(--muted); margin-top: 14px; }
+.linking .home { display: none; } .linking .handoff { display: block; }
+.doc table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.doc th, .doc td { text-align: left; padding: 9px 10px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.doc th { color: var(--muted); font-weight: 500; }
+.box { background: var(--panel); border-radius: 14px; padding: 14px 18px; box-shadow: inset 0 0 0 1px var(--line); }
+.meta { color: var(--muted); font-size: 14px; }

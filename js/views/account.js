@@ -3,7 +3,7 @@ import { esc, modal, toast, timeAgo, applyTheme } from '../ui.js';
 import { supaEnabled, signIn, signUp, signOut, sendReset, deleteAccount } from '../supa.js';
 import { sync, push, pull, startSync, exportJSON, importJSON, state, save, markAllDirty, clearLocal } from '../store.js';
 import { confirmBox } from '../ui.js';
-import { APP_VERSION } from '../config.js';
+import { APP_VERSION, WEB_URL } from '../config.js';
 
 export function openAccount() {
   const m = modal('<div id="acct"></div>');
@@ -30,7 +30,7 @@ function backupHtml() {
     <h3 style="margin-top:22px">Backup</h3>
     <div class="row wrap"><button class="btn sm" id="a-export">Download backup</button>
     <label class="btn sm"><input type="file" accept="application/json" id="a-import" hidden>Restore from backup</label></div>
-    <p class="small muted">Prices last refreshed ${state.meta.lastRefresh ? timeAgo(state.meta.lastRefresh) : 'never'}. · Toploader v${APP_VERSION} · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>`;
+    <p class="small muted">Prices last refreshed ${state.meta.lastRefresh ? timeAgo(state.meta.lastRefresh) : 'never'}. · Toploader v${APP_VERSION} · <a href="${WEB_URL}privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="${WEB_URL}support.html" target="_blank" rel="noopener">Help</a></p>`;
 }
 
 function wireBackup(el) {
@@ -60,7 +60,7 @@ function draw(m) {
       <label class="field"><span>Email</span><input class="input" id="a-email" type="email" autocomplete="email"></label>
       <label class="field"><span>Password</span><input class="input" id="a-pass" type="password" autocomplete="current-password"></label>
       <div class="row"><button class="btn primary block" id="a-in">Sign in</button><button class="btn block" id="a-up">Create account</button></div>
-      <p class="small muted" style="margin:8px 0 0">Creating an account means your collection is stored with our database provider. See the <a href="privacy.html" target="_blank" rel="noopener">privacy policy</a>.</p>
+      <p class="small muted" style="margin:8px 0 0">Creating an account means your collection is stored with our database provider. See the <a href="${WEB_URL}privacy.html" target="_blank" rel="noopener">privacy policy</a>.</p>
       <p class="small"><a href="#" id="a-reset">Forgot password?</a></p>
       ${backupHtml()}`;
     const email = () => el.querySelector('#a-email').value.trim();

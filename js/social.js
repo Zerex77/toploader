@@ -3,7 +3,7 @@
 // (never what you paid, your notes or binder names).
 import { getClient, getUser, supaEnabled } from './supa.js';
 import { state, save, emit } from './store.js';
-import { NATIVE, WEB_URL } from './config.js';
+import { WEB_URL } from './config.js';
 import { esc } from './ui.js';
 
 async function rpc(fn, args = {}) {
@@ -55,8 +55,7 @@ export async function toggleShowcase(key) {
   return next.includes(key);
 }
 
-const base = () => (NATIVE ? WEB_URL : location.origin + location.pathname);
-export const inviteLink = handle => `${base()}#/friends/add/${encodeURIComponent(handle)}`;
+export const inviteLink = handle => `${WEB_URL}#/friends/add/${encodeURIComponent(handle)}`;
 
 // Red dot on the Friends button when someone is waiting on you.
 export function updateBadge() {

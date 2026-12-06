@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0C1317">
+  <title>Toploader · Your cards, in one place</title>
+  <meta name="description" content="Toploader is a card collection app for Magic and Pokémon: scan cards, track sets, build Commander decks and show off your collection to friends.">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;600;700;800&family=Space+Mono:wght@700&display=swap">
+  <link rel="stylesheet" href="site.css">
+  <script>
+    // Links from the app (account emails, friend invites, shared decks) carry a #fragment.
+    // Show the "open in the app" screen before anything paints.
+    if (location.hash.length > 1) document.documentElement.className = 'linking';
+  </script>
+</head>
+<body>
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Toploader home">
+      <svg viewBox="14 14 72 68" aria-hidden="true"><g transform="rotate(-16 50 78)"><rect x="33" y="22" width="34" height="48" rx="4" fill="#2A3944"/></g><g transform="rotate(16 50 78)"><rect class="back2" x="33" y="22" width="34" height="48" rx="4"/></g><rect class="front" x="33" y="20" width="34" height="48" rx="4"/><path class="t" d="M40 29h20v6h-7v24h-6V35h-7z"/></svg>
+      Toploader
+    </a>
+
+    <section class="handoff" aria-live="polite">
+      <div class="check" aria-hidden="true"><svg viewBox="0 0 24 24"><path id="ho-icon" d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <h1 id="ho-title">Open in Toploader</h1>
+      <p id="ho-text">This link opens in the Toploader app.</p>
+      <a class="btn primary" id="ho-open" href="toploader://open">Open the Toploader app</a>
+      <small id="ho-help">Don't have the app yet? Toploader is in a private beta on iPhone. Ask the friend who sent you this for an invite.</small>
+    </section>
+
+    <section class="home">
+      <h1>Your cards,<br><em>in one place.</em></h1>
+      <p class="lede">Toploader is a card collection app for Magic: The Gathering and Pokémon. Scan cards with your camera, see every set you're chasing, build Commander decks from what you own, and show off your binder to friends.</p>
+      <div class="fan" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="cards">
+        <div class="card"><b>Scan in seconds</b><p>Point your camera at a card and it's in your collection, with its current price.</p></div>
+        <div class="card"><b>Every set, every card</b><p>Browse any Pokémon set, see what you own and what you're still missing.</p></div>
+        <div class="card"><b>Commander decks</b><p>Build from your collection with popular picks for your commander, and see what's left to buy.</p></div>
+        <div class="card"><b>Friends</b><p>Add friends, browse each other's binders and decks, and spot trades.</p></div>
+      </div>
+      <h2>Get the app</h2>
+      <p>Toploader is in a private beta on iPhone through Apple's TestFlight. If a friend uses it, ask them for an invite.</p>
+    </section>
+
+    <footer>
+      <span>© 2026 Toploader</span>
+      <a href="privacy.html">Privacy</a>
+      <a href="support.html">Support</a>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var hash = location.hash;
+      if (hash.length < 2) return;
+      document.body.classList.add('linking');
+      var q = {};
+      hash.slice(1).split('&').forEach(function (p) { var i = p.indexOf('='); if (i > 0) q[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1).replace(/\+/g, ' ')); });
+      var title = document.getElementById('ho-title'), text = document.getElementById('ho-text'), open = document.getElementById('ho-open');
+      var route = hash.indexOf('#/') === 0 ? hash.slice(2) : '';
+      if (q.error || q.error_code) {
+        title.textContent = 'That link has expired';
+        text.textContent = /expired/i.test(q.error_code || q.error_description || '') ? 'Email links only work for a short time. Open the app and request a new one.' : 'That link didn\'t work. Open the app and try again.';
+        document.getElementById('ho-icon').setAttribute('d', 'M12 7v6M12 17h.01');
+        open.href = 'toploader://open';
+        return;
+      }
+      if (q.access_token) {
+        title.textContent = q.type === 'recovery' ? 'Reset your password' : 'Email confirmed';
+        text.textContent = q.type === 'recovery' ? 'Open Toploader to choose your new password.' : 'Your account is ready. Open Toploader and you\'ll be signed in.';
+      } else if (route.indexOf('friends/add/') === 0) {
+        var who = route.split('/')[2] || '';
+        title.textContent = '@' + who + ' invited you';
+        text.textContent = 'Open Toploader to add them as a friend and see each other\'s collections.';
+      } else if (route.indexOf('shared/') === 0) {
+        title.textContent = 'A deck was shared with you';
+        text.textContent = 'Open Toploader to see the deck and copy it into your decks.';
+      }
+      open.href = 'toploader://open' + hash;
+      // Try to jump straight into the app; the button stays as a fallback.
+      setTimeout(function () { location.href = open.href; }, 300);
+    })();
+  </script>
+</body>
+</html>

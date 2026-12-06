@@ -74,8 +74,12 @@ export function handleAuthLinks() {
   const App = window.Capacitor?.Plugins?.App;
   if (NATIVE && App?.addListener) {
     App.addListener('appUrlOpen', ({ url }) => {
+      // toploader://open#access_token=... (account emails) or toploader://open#/friends/add/zach (invites, shared decks)
       const i = String(url || '').indexOf('#');
-      if (i >= 0) use(parse(url.slice(i)));
+      if (i < 0) return;
+      const hash = url.slice(i);
+      if (hash.startsWith('#/')) { location.hash = hash; return; }
+      use(parse(hash));
     });
   }
 }
