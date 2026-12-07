@@ -216,25 +216,58 @@ async function commanderRecs(slug) {
 
 /* ---------------- deck imports ---------------- */
 
+// Printing details so imported decks keep the exact version (and foil) you chose.
+const printImg = (id) => id ? `https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg` : null;
+const FINISH = { nonFoil: 'nonfoil', foil: 'foil', etched: 'etched', normal: 'nonfoil', Normal: 'nonfoil', Foil: 'foil', Etched: 'etched' };
+const FINISH_LABEL = { nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched' };
+function printOf(id, set, cn, finish) {
+  if (!id) return undefined;
+  const f = FINISH[finish] || 'nonfoil';
+  return { key: 'mtg:' + id, id, setCode: String(set || '').toUpperCase(), number: String(cn || ''), image: printImg(id), finish: f, finishLabel: FINISH_LABEL[f] };
+}
+const tidyTags = (list) => [...new Set((list || []).map((t) => String(t).trim()).filter((t) => t && t.length <= 24 && !/^(commander|maybeboard|sideboard|mainboard|deck|lands?)$/i.test(t)))].slice(0, 6);
+
 async function importDeck(link) {
   let m;
   if ((m = link.match(/archidekt\.com\/(?:api\/)?decks\/(\d+)/))) {
     const res = await fetch(`https://archidekt.com/api/decks/${m[1]}/`, { headers: { 'User-Agent': UA } });
     if (!res.ok) throw new Error(`Archidekt ${res.status} (is the deck public?)`);
     const d = await res.json();
-    const cards = (d.cards || []).filter(c => !(c.categories || []).some(x => /maybeboard|sideboard/i.test(x))).map(c => ({
-      qty: c.quantity, name: c.card?.oracleCard?.name || c.card?.name, board: (c.categories || []).includes('Commander') ? 'commander' : 'main',
-    })).filter(c => c.name);
-    return { name: d.name, game: 'mtg', commander: cards.find(c => c.board === 'commander')?.name || '', cards };
+    // Categories that aren't in the deck (Maybeboard, Sideboard…) are flagged by Archidekt.
+    const outCats = new Set((d.categories || []).filter((c) => c.includedInDeck === false).map((c) => c.name));
+    const cards = (d.cards || []).map((c) => {
+      const cats = c.categories || [];
+      const board = cats.includes('Commander') ? 'commander' : cats.some((x) => outCats.has(x) || /maybeboard|sideboard/i.test(x)) ? 'maybe' : 'main';
+      const tags = tidyTags(cats);
+      return {
+        qty: c.quantity, name: c.card?.oracleCard?.name || c.card?.name, board,
+        print: printOf(c.card?.uid, c.card?.edition?.editioncode, c.card?.collectorNumber, c.modifier),
+        ...(tags.length && board !== 'commander' ? { tags } : {}),
+      };
+    }).filter((c) => c.name);
+    return { name: d.name, game: 'mtg', commander: cards.find((c) => c.board === 'commander')?.name || '', cards, tags: [...new Set(cards.flatMap((c) => c.tags || []))] };
   }
   if ((m = link.match(/moxfield\.com\/decks\/([\w-]+)/))) {
     const res = await fetch(`https://api2.moxfield.com/v3/decks/all/${m[1]}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+    if (res.status === 404) throw new Error('Moxfield couldn\'t find that deck. Check the link, and make sure the deck is Public or Unlisted (not Private).');
     if (!res.ok) throw new Error(`Moxfield blocked the import (${res.status}). In Moxfield use Export → Copy as plain text, then paste the list.`);
     const d = await res.json();
     const boards = d.boards || {};
-    const take = (b, board) => Object.values(boards[b]?.cards || {}).map(c => ({ qty: c.quantity, name: c.card?.name, board }));
-    const cards = [...take('commanders', 'commander'), ...take('companions', 'main'), ...take('mainboard', 'main')].filter(c => c.name);
-    return { name: d.name, game: 'mtg', commander: cards.find(c => c.board === 'commander')?.name || '', cards };
+    const authorTags = d.authorTags || {};
+    const take = (b, board) => Object.values(boards[b]?.cards || {}).map((c) => {
+      const name = c.card?.name;
+      const tags = tidyTags(authorTags[name]);
+      return {
+        qty: c.quantity, name, board,
+        print: printOf(c.card?.scryfall_id, c.card?.set, c.card?.cn, c.finish || (c.isFoil ? 'foil' : 'nonFoil')),
+        ...(tags.length && board !== 'commander' ? { tags } : {}),
+      };
+    });
+    const cards = [...take('commanders', 'commander'), ...take('companions', 'main'), ...take('mainboard', 'main'), ...take('maybeboard', 'maybe'), ...take('sideboard', 'maybe')].filter((c) => c.name);
+    // The same card can be in the maybeboard and sideboard: keep one maybe line.
+    const seen = new Set();
+    const dedup = cards.filter((c) => c.board !== 'maybe' || (!seen.has(c.name) && seen.add(c.name)));
+    return { name: d.name, game: 'mtg', format: d.format, commander: dedup.find((c) => c.board === 'commander')?.name || '', cards: dedup, tags: [...new Set(dedup.flatMap((c) => c.tags || []))] };
   }
   throw new Error('Paste a Moxfield or Archidekt deck link');
 }
