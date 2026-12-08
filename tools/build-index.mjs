@@ -66,11 +66,16 @@ async function buildMtg() {
   const list = await getJson('https://api.scryfall.com/bulk-data');
   const items = list.data || list.bulk_data || (Array.isArray(list) ? list : []);
   const meta = items.find(b => b.type === 'default_cards') || items.find(b => /default/.test(b.type || b.name || ''));
-  const uri = meta && (meta.download_uri || meta.uri_download || meta.url);
-  console.log('Scryfall bulk list keys:', Object.keys(list), 'entry:', meta && JSON.stringify(meta).slice(0, 400));
+  const keys = meta ? Object.keys(meta).filter(k => /download/.test(k) && typeof meta[k] === 'string') : [];
+  console.log('Scryfall bulk', meta?.updated_at, 'download fields:', keys.join(', '));
+  const jsonl = meta && (meta.jsonl_download_uri || keys.map(k => meta[k]).find(u => /\.jsonl/.test(u)));
+  const uri = jsonl || (meta && (meta.download_uri || keys.map(k => meta[k])[0]));
   if (!uri) throw new Error('No default_cards download in Scryfall bulk data');
   const res = await fetch(uri, { headers: { 'User-Agent': UA } });
-  const all = await res.json();
+  const text = await res.text();
+  const all = /\.jsonl/.test(uri) || !text.trimStart().startsWith('[')
+    ? text.split('\n').filter(l => l.trim()).map(l => JSON.parse(l))
+    : JSON.parse(text);
   const SKIP_LAYOUT = new Set(['art_series', 'token', 'double_faced_token', 'emblem', 'vanguard', 'planar', 'scheme']);
   const cards = all.filter(c => !c.digital && !SKIP_LAYOUT.has(c.layout) && c.image_status !== 'missing' && c.image_status !== 'placeholder')
     .map(c => ({ id: c.id, img: c.image_uris?.small || c.card_faces?.[0]?.image_uris?.small }))
