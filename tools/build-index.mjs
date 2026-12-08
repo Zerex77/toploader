@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
+import zlib from 'node:zlib';
 import { cardHash } from './cardhash.mjs';
 
 const [, , cachePath, outDir = 'out', sampleDir = 'sample'] = process.argv;
@@ -72,7 +73,10 @@ async function buildMtg() {
   const uri = jsonl || (meta && (meta.download_uri || keys.map(k => meta[k])[0]));
   if (!uri) throw new Error('No default_cards download in Scryfall bulk data');
   const res = await fetch(uri, { headers: { 'User-Agent': UA } });
-  const text = await res.text();
+  let buf = Buffer.from(await res.arrayBuffer());
+  if (buf[0] === 0x1f && buf[1] === 0x8b) buf = zlib.gunzipSync(buf);
+  const text = buf.toString('utf8');
+  console.log('Bulk file', Math.round(text.length / 1e6), 'MB');
   const all = /\.jsonl/.test(uri) || !text.trimStart().startsWith('[')
     ? text.split('\n').filter(l => l.trim()).map(l => JSON.parse(l))
     : JSON.parse(text);
