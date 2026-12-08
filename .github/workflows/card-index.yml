@@ -42,12 +42,17 @@ jobs:
           npm install sharp@0.33 --no-audit --no-fund
           node --max-old-space-size=12000 build-index.mjs ../prev-cache.json ../out ../sample
 
-      - name: Sample images for the accuracy test
-        uses: actions/upload-artifact@v4
-        with:
-          name: card-index-sample
-          path: sample/
-          retention-days: 14
+      - name: Sample images for the accuracy test (card-index-sample branch)
+        run: |
+          set -e
+          cd sample
+          git init -q
+          git config user.name "toploader-bot"
+          git config user.email "hello@toploader.dev"
+          git checkout -q --orphan card-index-sample
+          git add .
+          git commit -qm "Card index test sample"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" card-index-sample
 
       - name: Publish to the card-index branch
         run: |
