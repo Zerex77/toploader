@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import zlib from 'node:zlib';
+import readline from 'node:readline';
+import { Readable } from 'node:stream';
 import { cardHash } from './cardhash.mjs';
 
 const [, , cachePath, outDir = 'out', sampleDir = 'sample'] = process.argv;
@@ -73,17 +75,23 @@ async function buildMtg() {
   const uri = jsonl || (meta && (meta.download_uri || keys.map(k => meta[k])[0]));
   if (!uri) throw new Error('No default_cards download in Scryfall bulk data');
   const res = await fetch(uri, { headers: { 'User-Agent': UA } });
-  let buf = Buffer.from(await res.arrayBuffer());
-  if (buf[0] === 0x1f && buf[1] === 0x8b) buf = zlib.gunzipSync(buf);
-  const text = buf.toString('utf8');
-  console.log('Bulk file', Math.round(text.length / 1e6), 'MB');
-  const all = /\.jsonl/.test(uri) || !text.trimStart().startsWith('[')
-    ? text.split('\n').filter(l => l.trim()).map(l => JSON.parse(l))
-    : JSON.parse(text);
-  const SKIP_LAYOUT = new Set(['art_series', 'token', 'double_faced_token', 'emblem', 'vanguard', 'planar', 'scheme']);
-  const cards = all.filter(c => !c.digital && !SKIP_LAYOUT.has(c.layout) && c.image_status !== 'missing' && c.image_status !== 'placeholder')
-    .map(c => ({ id: c.id, img: c.image_uris?.small || c.card_faces?.[0]?.image_uris?.small }))
-    .filter(c => c.img);
+  // Stream it: the unzipped file is larger than one string can hold. Keep only what we need per card.
+  const SKIP = new Set(['art_series', 'token', 'double_faced_token', 'emblem', 'vanguard', 'planar', 'scheme']);
+  const raw = Readable.fromWeb(res.body);
+  const head = await new Promise(r => raw.once('readable', () => { const c = raw.read(2); raw.unshift(c); r(c); }));
+  const src = head && head[0] === 0x1f && head[1] === 0x8b ? raw.pipe(zlib.createGunzip()) : raw;
+  const cards = [];
+  let total = 0;
+  for await (const line of readline.createInterface({ input: src, crlfDelay: Infinity })) {
+    const t = line.trim().replace(/,$/, '');
+    if (!t.startsWith('{')) continue;
+    const c = JSON.parse(t);
+    total++;
+    if (c.digital || SKIP.has(c.layout) || c.image_status === 'missing' || c.image_status === 'placeholder') continue;
+    const img = c.image_uris?.small || c.card_faces?.[0]?.image_uris?.small;
+    if (img) cards.push({ id: c.id, img });
+  }
+  console.log('Scryfall cards read:', total);
   console.log('Magic printings:', cards.length);
   const sample = sampleSet(cards, 400);
   const out = new Array(cards.length);
