@@ -1,0 +1,67 @@
+# Card picture index for the scanner (see tools/build-index.mjs and js/cardhash.js).
+# Weekly, and on demand. Publishes to the `card-index` branch, which the app downloads from
+# raw.githubusercontent.com: manifest.json points at the commit that holds the index files.
+name: Card index
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 7 * * 2'   # Tuesdays, after the weekend's new cards are on Scryfall
+
+permissions:
+  contents: write
+
+concurrency:
+  group: card-index
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Previous index (for the cache)
+        run: |
+          if git ls-remote --exit-code origin card-index >/dev/null 2>&1; then
+            git fetch --depth 2 origin card-index
+            git show origin/card-index:cache.json > prev-cache.json 2>/dev/null || true
+          fi
+          ls -la prev-cache.json 2>/dev/null || echo "No previous cache: full build"
+
+      - name: Build
+        working-directory: tools
+        run: |
+          cp ../js/cardhash.js cardhash.mjs
+          npm init -y >/dev/null
+          npm install sharp@0.33 --no-audit --no-fund
+          node --max-old-space-size=12000 build-index.mjs ../prev-cache.json ../out ../sample
+
+      - name: Sample images for the accuracy test
+        uses: actions/upload-artifact@v4
+        with:
+          name: card-index-sample
+          path: sample/
+          retention-days: 14
+
+      - name: Publish to the card-index branch
+        run: |
+          set -e
+          cd out
+          git init -q
+          git config user.name "toploader-bot"
+          git config user.email "hello@toploader.dev"
+          git checkout -q --orphan card-index
+          git add mtg.hash mtg.ids pokemon.hash pokemon.ids.json cache.json stats.json
+          git commit -qm "Card index data"
+          DATA=$(git rev-parse HEAD)
+          node -e "const s=require('./stats.json'); require('fs').writeFileSync('manifest.json', JSON.stringify({v:1, data:'$DATA', built:s.built, mtg:s.mtg, pokemon:s.pokemon}))"
+          git add manifest.json
+          git commit -qm "Card index manifest"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" card-index
+          cat manifest.json
