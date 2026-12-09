@@ -14,6 +14,7 @@ import { setScanResult } from '../scanstate.js';
 import { loadSet, setDirectory, itemSetId } from '../sets.js';
 import { finishLabel } from '../api/cards.js';
 import { loadPokemonNames } from '../api/pokemon.js';
+import { loadIndex, indexReady, recognizeByPicture } from '../cardindex.js';
 
 let root, stream = null, game, busy = false;
 let timer = null, prevGray = null, stable = 0, lastShot = null, lastShotAt = 0, needChange = false, missStreak = 0;
@@ -27,6 +28,7 @@ const session = () => (state.scanSession ||= { items: [], lock: null, finishMode
 export async function render(el) {
   root = el;
   game = activeGame();
+  loadIndex(game).catch(() => {});
   document.body.classList.add('scanning');
   root.innerHTML = `
     <div class="scan-wrap">
@@ -63,6 +65,7 @@ export async function render(el) {
   root.querySelector('#sc-game').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     game = b.dataset.g; state.settings.scanGame = game; save();
+    loadIndex(game).catch(() => {});
     root.querySelectorAll('#sc-game button').forEach(x => x.classList.toggle('on', x === b));
     if (session().lock && session().lock.game !== game) setLock(null);
     resume(); drawOpts(); drawTray();
@@ -76,7 +79,12 @@ export async function render(el) {
   root.querySelector('#sc-lock').onclick = pickLock;
   root.querySelector('#sc-help').onclick = () => coach();
   root.querySelector('#sc-shoot').onclick = () => shoot();
-  root.querySelector('#sc-file').onchange = async e => { const f = e.target.files[0]; if (f) analyze(await cropFromFile(f), { manual: true }); e.target.value = ''; };
+  root.querySelector('#sc-file').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    const bmp = await createImageBitmap(f).catch(() => null);
+    analyze(await cropFromFile(f), { manual: true, frame: bmp ? { src: bmp, region: { x: 0, y: 0, w: bmp.width, h: bmp.height } } : null });
+  };
   root.querySelector('#sc-search').onclick = () => openSearch({ game, onPick: bulk() ? c => { addToTray(c, { conf: true }); } : undefined });
   root.querySelector('#sc-out').addEventListener('click', e => {
     if (e.target.closest('#sc-next')) { root.querySelector('#sc-out').innerHTML = ''; resume(); return; }
@@ -229,18 +237,28 @@ function tick() {
     lastDet = null; steadyFrames = 0;
     frameColor('');
     noCardSteady = s.contrast >= 22 && moving < 6 ? noCardSteady + 1 : 0;
-    if (noCardSteady >= 4) { noCardSteady = 0; lastShot = s.gray; lastShotAt = Date.now(); needChange = true; analyze(s.big, { manual: false }); }
+    if (noCardSteady >= 4) { noCardSteady = 0; lastShot = s.gray; lastShotAt = Date.now(); needChange = true; analyze(s.big, { manual: false, frame: { src: snap(v), region } }); }
     else if (!busy) hint();
   }
+}
+
+// Freeze the current video frame, so every crop the picture matcher tries comes from the same moment.
+function snap(v) {
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  return c;
 }
 
 function capture(v, region, prefer, sample) {
   // Precise pass on the full-resolution frame, with tilt correction.
   flash(root.querySelector('#sc-frame'));
-  const det = findCard(v, region, { width: 280, prefer });
-  const card = det && det.score >= MIN_CARD_SCORE ? extractCard(v, det) : cropCard(v, root.querySelector('#sc-box'), root.querySelector('#sc-frame'));
+  const src = snap(v);
+  const det = findCard(src, region, { width: 280, prefer });
+  const ok = det && det.score >= MIN_CARD_SCORE;
+  const card = ok ? extractCard(src, det) : cropCard(v, root.querySelector('#sc-box'), root.querySelector('#sc-frame'));
   lastShot = sample?.gray || lastShot; lastShotAt = Date.now(); needChange = true; steadyFrames = 0;
-  analyze(card, { manual: false });
+  analyze(card, { manual: false, frame: { src, region, guess: ok ? det : null } });
 }
 
 function shoot() {
@@ -249,15 +267,35 @@ function shoot() {
   navigator.vibrate?.(15);
   const box = root.querySelector('#sc-box'), frame = root.querySelector('#sc-frame');
   const { region, prefer } = viewRegion(v, box, frame);
-  const det = findCard(v, region, { width: 280, prefer });
-  analyze(det && det.score >= MIN_CARD_SCORE ? extractCard(v, det) : cropCard(v, box, frame), { manual: true });
+  const src = snap(v);
+  const det = findCard(src, region, { width: 280, prefer });
+  const ok = det && det.score >= MIN_CARD_SCORE;
+  analyze(ok ? extractCard(src, det) : cropCard(v, box, frame), { manual: true, frame: { src, region, guess: ok ? det : null } });
 }
 
 const readLineOf = r => game === 'pokemon'
   ? `${r.read.name || '?'}${r.read.number ? ` · #${r.read.number}${r.read.setTotal ? '/' + r.read.setTotal : ''}` : ''}`
   : `${r.read.name || '?'}${r.read.set ? ` · ${r.read.set}` : ''}${r.read.number ? ` #${r.read.number}` : ''}`;
 
-async function analyze(cardCanvas, { manual }) {
+// Recognise: by picture first (fast, works through glare and on foils), text reading as the backup.
+async function identify(cardCanvas, frame) {
+  let pic = null;
+  if (frame && (game === 'mtg' || game === 'pokemon') && indexReady(game)) {
+    pic = await recognizeByPicture(frame.src, frame.region, game, { guess: frame.guess }).catch(e => { console.warn('picture match', e); return null; });
+  }
+  const fromPic = p => ({ read: { name: p.candidates[0].name, number: p.candidates[0].number, set: p.candidates[0].setCode }, raw: {}, candidates: p.candidates, confident: p.confident, by: 'picture', dist: p.dist, card: p.card });
+  if (pic?.confident) return fromPic(pic);
+  // Not sure from the picture (or no index yet): read the text too, and let the two agree.
+  const card = pic?.card || cardCanvas;
+  const r = lockEntry && bulk() ? await recognizeInSet(card, game, lockEntry) : await recognize(card, game);
+  if (!pic) return r;
+  const agree = r.candidates.find(c => pic.candidates.some(p => p.key === c.key));
+  if (agree) return { ...fromPic(pic), candidates: [agree, ...pic.candidates.filter(p => p.key !== agree.key)], confident: true, by: 'picture+text' };
+  if (r.confident) return r;
+  return fromPic(pic);
+}
+
+async function analyze(cardCanvas, { manual, frame = null }) {
   if (busy) return;
   busy = true;
   root.querySelector('#sc-shoot').disabled = true;
@@ -266,12 +304,13 @@ async function analyze(cardCanvas, { manual }) {
   try {
     navigator.vibrate?.(20);
     hint(bulk() ? 'Reading…' : 'Locked · move anytime', true);
-    const r = lockEntry && bulk() ? await recognizeInSet(cardCanvas, game, lockEntry) : await recognize(cardCanvas, game);
+    const r = await identify(cardCanvas, frame);
+    if (r.card) cardCanvas = r.card;
     if (!root.isConnected) return;
     lastCapture = cardCanvas; lastRead = readLineOf(r);
     // Small rolling log of recent reads (handy when diagnosing scans from the console).
     const log = (window.__scanLog ||= []);
-    log.push({ at: Date.now(), read: lastRead, found: r.candidates.length, sure: !!r.confident, top: r.candidates[0]?.key || null, bulk: bulk() });
+    log.push({ at: Date.now(), read: lastRead, found: r.candidates.length, sure: !!r.confident, top: r.candidates[0]?.key || null, bulk: bulk(), by: r.by || 'text', dist: r.dist ?? null });
     if (log.length > 40) log.shift();
     const results = analyze.results = r.candidates;
     if (bulk()) return onBulkResult(r, cardCanvas, manual);

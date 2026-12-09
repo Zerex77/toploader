@@ -44,16 +44,48 @@ export function findCard(source, region, { width = 200, angles = ANGLES_FULL, pr
   return { score: best.score, angle: best.angle, fill, rect: { x: r.L / s, y: r.T / s, w: (r.R - r.L) / s, h: (r.B - r.T) / s }, region };
 }
 
-// Straightened 630×880 picture of the detected card.
-export function extractCard(source, det, out = document.createElement('canvas')) {
+// Several likely card rectangles (best first), for picking by which one matches a real card.
+// Same return shape as findCard, as a list.
+export function findCards(source, region, { width = 200, angles = ANGLES_FULL, keep = 5 } = {}) {
+  const s = width / region.w;
+  const W = width, H = Math.round(region.h * s);
+  const base = document.createElement('canvas');
+  base.width = W; base.height = H;
+  const bg = base.getContext('2d', { willReadFrequently: true });
+  bg.drawImage(source, region.x, region.y, region.w, region.h, 0, 0, W, H);
+  const fill = borderColor(bg.getImageData(0, 0, W, H).data, W, H);
+  const work = document.createElement('canvas');
+  work.width = W; work.height = H;
+  const wg = work.getContext('2d', { willReadFrequently: true });
+  const all = [];
+  for (const ang of angles) {
+    let data;
+    if (!ang) data = bg.getImageData(0, 0, W, H).data;
+    else {
+      wg.setTransform(1, 0, 0, 1, 0, 0);
+      wg.fillStyle = `rgb(${fill.join(',')})`;
+      wg.fillRect(0, 0, W, H);
+      wg.translate(W / 2, H / 2);
+      wg.rotate(-ang * Math.PI / 180);
+      wg.drawImage(base, -W / 2, -H / 2);
+      data = wg.getImageData(0, 0, W, H).data;
+    }
+    for (const d of detectRect(data, W, H, 12, null, keep) || []) all.push({ ...d, angle: ang });
+  }
+  all.sort((p, q) => q.score - p.score);
+  return all.slice(0, keep * 2).map(b => ({ score: b.score, angle: b.angle, fill, region, rect: { x: b.rect.L / s, y: b.rect.T / s, w: (b.rect.R - b.rect.L) / s, h: (b.rect.B - b.rect.T) / s } }));
+}
+
+// Straightened picture of the detected card (630×880 unless a size is given).
+export function extractCard(source, det, out = document.createElement('canvas'), OW = 630, OH = 880) {
   const { region, angle, rect, fill } = det;
-  out.width = 630; out.height = 880;
+  out.width = OW; out.height = OH;
   const g = out.getContext('2d');
   g.imageSmoothingQuality = 'high';
   g.fillStyle = `rgb(${fill.join(',')})`;
-  g.fillRect(0, 0, 630, 880);
+  g.fillRect(0, 0, OW, OH);
   // Map: rotate the region about its center, then take `rect` (region coordinates) to the output.
-  const sx = 630 / rect.w, sy = 880 / rect.h;
+  const sx = OW / rect.w, sy = OH / rect.h;
   g.setTransform(sx, 0, 0, sy, -rect.x * sx, -rect.y * sy);
   g.translate(region.w / 2, region.h / 2);
   g.rotate(-angle * Math.PI / 180);
@@ -71,7 +103,7 @@ function borderColor(d, W, H) {
   return [med(rs), med(gs), med(bs)];
 }
 
-function detectRect(d, W, H, n = 12, pref = null) {
+function detectRect(d, W, H, n = 12, pref = null, keep = 1) {
   const N = W * H;
   const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N);
   for (let i = 0; i < N; i++) { R[i] = d[i * 4]; G[i] = d[i * 4 + 1]; B[i] = d[i * 4 + 2]; }
@@ -128,6 +160,7 @@ function detectRect(d, W, H, n = 12, pref = null) {
   };
   const margin = Math.max(2, W * 0.02);
   let best = null;
+  const top = [];
   for (let a = 0; a < cp.length; a++) for (let b = a + 1; b < cp.length; b++) {
     const L = cp[a], Rr = cp[b], cw = Rr - L;
     if (cw < W * 0.3 || L < margin || Rr > W - margin) continue;
@@ -158,7 +191,22 @@ function detectRect(d, W, H, n = 12, pref = null) {
         score += 0.25 * (ix * iy) / (cw * chh);
       }
       if (!best || score > best.score) best = { score, rect: { L, T, R: Rr, B: Bb } };
+      if (keep > 1) {
+        top.push({ score, rect: { L, T, R: Rr, B: Bb } });
+        if (top.length > keep * 4) { top.sort((p, q) => q.score - p.score); top.length = keep * 2; }
+      }
     }
+  }
+  if (keep > 1) {
+    // Distinct rectangles only (not the same one shifted by a pixel).
+    top.sort((p, q) => q.score - p.score);
+    const out = [];
+    for (const c of top) {
+      if (out.some(o => Math.abs(o.rect.L - c.rect.L) + Math.abs(o.rect.R - c.rect.R) + Math.abs(o.rect.T - c.rect.T) + Math.abs(o.rect.B - c.rect.B) < W * 0.06)) continue;
+      out.push(c);
+      if (out.length >= keep) break;
+    }
+    return out;
   }
   return best;
 }
