@@ -6,6 +6,7 @@ import { $, esc, money, toast, confirmBox, timeAgo, pageHeader } from '../ui.js'
 import { getRecord, putRecord, deleteRecord, restoreRecord, addWant, batch, state, save as saveSettings } from '../store.js';
 import { coverage, priceDeck, tcgplayerMassEntry, toText, isBasic, norm, deckText, buildPlan } from '../decklist.js';
 import { openBuilder } from './builder.js';
+import { manaHtml } from '../mana.js';
 import { openHand } from './hand.js';
 import { shareDeck } from '../share.js';
 import { openSearch } from './add.js';
@@ -31,7 +32,7 @@ export function render(el, param) {
   if (!rec) { root.innerHTML = `${pageHeader('Deck', { back: '#/decks' })}<div class="empty"><b>This deck isn't here</b>${isPreview(id) ? 'Previews last until you close the app. Open it again from Popular decks.' : 'It may have been deleted on another device.'}</div>`; return; }
   comm = null; commFor = null;
   draw();
-  if (takeBuilder(id)) setTimeout(() => root.isConnected && openBuilder({ deck, save }), 250);
+  if (takeBuilder(id)) setTimeout(() => { if (root.isConnected) location.hash = '#/build/' + encodeURIComponent(id); }, 60);
   loadComm(rec.data);
   // Older decks were priced before stats existed: price again to get card types, costs and roles.
   const stale = rec.data.priced && Object.values(rec.data.priced).some(x => x && (rec.data.game === 'mtg' ? (x.t === undefined || x.mc === undefined || x.pm === undefined) : x.cat === undefined));
@@ -199,7 +200,7 @@ function draw() {
     ${d.priced && !pricing && d.game === 'mtg' ? curveStrip(analysis(d)) : ''}
 
     <div class="row wrap" style="margin-top:14px">
-      <button class="btn sm primary" id="k-add">+ Add cards</button>
+      <button class="btn sm primary" id="k-add">${isPreview(id) ? '+ Add cards' : 'Open deck builder'}</button>
       ${d.game === 'mtg' && !isPreview(id) ? '<button class="btn sm" id="k-lands">Basic lands</button>' : ''}
       <button class="btn sm" id="k-play">Playtest</button>
       ${isPreview(id) ? '<button class="btn sm" id="k-hand">Sample hand</button>' : ''}
@@ -258,7 +259,7 @@ function draw() {
     if (e.target.closest('button, a')) return;
     openDeckCard({ deck, save, name: row.dataset.line, board: row.dataset.board });
   }));
-  root.querySelector('#k-add').onclick = () => openBuilder({ deck, save });
+  root.querySelector('#k-add').onclick = () => { if (isPreview(id)) openBuilder({ deck, save }); else location.hash = '#/build/' + encodeURIComponent(id); };
   root.querySelector('#k-build')?.addEventListener('click', () => openBuildPlan());
   root.querySelector('#k-lands')?.addEventListener('click', async () => (await import('./lands.js')).openLands({ deck, save }));
   root.querySelector('#k-pickcmd')?.addEventListener('click', () => pickCommanderFromDeck());
@@ -507,17 +508,6 @@ async function copy(text, msg) {
 /* ---------- power & stats ---------- */
 
 // Mana symbols from a cost like "{2}{W}{U/B}". Lands show nothing; unknown costs show the mana value.
-function manaHtml(mc, cmc, land) {
-  if (land) return '';
-  if (!mc) return cmc != null ? `<i class="ms ms-n">${cmc}</i>` : '';
-  const syms = mc.split(' // ')[0].match(/\{[^}]+\}/g) || [];
-  return syms.map(t => {
-    const v = t.slice(1, -1).toUpperCase();
-    if (/^[WUBRGC]$/.test(v)) return `<i class="ms ms-${v.toLowerCase()}">${v === 'C' ? '◇' : ''}</i>`;
-    if (/^[WUBRG]\/[WUBRGP]$/.test(v)) { const [a, b] = v.split('/'); return `<i class="ms ms-h" style="--a:var(--m-${a.toLowerCase()});--b:var(--m-${b === 'P' ? a.toLowerCase() : b.toLowerCase()})">${b === 'P' ? 'φ' : ''}</i>`; }
-    return `<i class="ms ms-n">${esc(v)}</i>`;
-  }).join('');
-}
 
 // "Cost to build": what you can use from your collection, what's in other decks, what to buy.
 function buildCard(plan, d) {

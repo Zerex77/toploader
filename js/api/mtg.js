@@ -34,6 +34,12 @@ export async function searchForDeck(text, { identity = null } = {}) {
   return (data?.data || []).slice(0, 40).map(normMtg);
 }
 
+// Browse cards for the deck builder, a page at a time (175 per page), most played first.
+export async function browseMtg(q, page = 1) {
+  const data = await get(`/cards/search?q=${encodeURIComponent(q.trim() + ' game:paper')}&order=edhrec&unique=cards&page=${page}`);
+  return { cards: (data?.data || []).map(normMtg), more: !!data?.has_more, total: data?.total_cards || 0 };
+}
+
 // Commanders matching a name, most popular first (Scryfall's EDHREC ranking).
 export async function searchCommanders(text) {
   const q = text.trim().replace(/"/g, '');

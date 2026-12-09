@@ -50,6 +50,7 @@ const routes = {
   scan: () => import('./views/scan.js'),
   decks: () => import('./views/decks.js'),
   deck: () => import('./views/deck.js'),
+  build: () => import('./views/build.js'),
   news: () => import('./views/news.js'),
   wishlist: () => import('./views/wishlist.js'),
   sealed: () => import('./views/sealed.js'),
@@ -84,7 +85,7 @@ async function route() {
   // Sheets belong to the screen that opened them.
   $('#modal-root').replaceChildren();
   document.body.classList.remove('sheet-open');
-  const tab = { card: 'collection', deck: 'decks', shared: 'decks', wishlist: 'collection', sealed: 'collection', sets: activeGame() === 'pokemon' ? 'decks' : 'collection', set: activeGame() === 'pokemon' ? 'decks' : 'collection' }[name] || name;
+  const tab = { card: 'collection', deck: 'decks', build: 'decks', shared: 'decks', wishlist: 'collection', sealed: 'collection', sets: activeGame() === 'pokemon' ? 'decks' : 'collection', set: activeGame() === 'pokemon' ? 'decks' : 'collection' }[name] || name;
   $$('.tabbar a').forEach(a => {
     const on = a.dataset.tab === tab;
     a.classList.toggle('active', on);
