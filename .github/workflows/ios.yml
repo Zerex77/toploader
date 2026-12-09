@@ -14,6 +14,10 @@ on:
         description: 'App version shown on the App Store (e.g. 1.0.0)'
         default: '1.0.0'
         required: true
+      runner:
+        description: 'Mac to build on (try macos-15-intel when Apple-silicon Macs are busy)'
+        default: 'macos-latest'
+        required: false
 
 defaults:
   run:
@@ -21,7 +25,7 @@ defaults:
 
 jobs:
   ios:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
