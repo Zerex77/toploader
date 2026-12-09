@@ -217,30 +217,38 @@ function usedIn(c) {
     <p class="small ${owned < need ? 'warn-text' : 'muted'}" style="margin-top:6px">${owned >= need ? `You own ${owned}, enough for every deck.` : owned ? `You own ${owned} but your decks use ${need}. Move it between decks or pick up ${need - owned} more.` : `You don't own this card yet. Your decks use ${need}.`}</p>`;
 }
 
-// Decks built with this card: EDHREC's most popular commanders that run it (tap for their average
-// deck, with cost to build from your collection), and decks shared on Toploader that include it.
+// Decks built with this card, on every card page:
+//   Magic: this card as your commander (if it can be one), EDHREC's most popular commanders that run
+//   it (each opens their average deck with cost to build), and Toploader community decks with it.
+//   Pokémon: community decks, plus tournament decks on Limitless.
 async function drawPopular(c) {
   const box = root.querySelector('#d-popular');
   if (!box) return;
   const [{ getCardDecks, workerEnabled }, { edhrecSlug }, comm] = await Promise.all([
     import('../api/feeds.js'), import('../api/mtg.js'), import('../community.js'),
   ]);
-  const wantEdh = c.game === 'mtg' && workerEnabled() && !/\bBasic Land\b/.test(c.type || '');
-  if (wantEdh) box.innerHTML = '<h2>Decks with this card</h2><div class="skeleton" style="height:150px"></div>';
+  const mtg = c.game === 'mtg';
+  const basic = /\bBasic Land\b/.test(c.type || '');
+  const slug = edhrecSlug(c.name);
+  box.innerHTML = '<h2>Decks with this card</h2><div class="skeleton" style="height:150px"></div>';
   const [edh, shared] = await Promise.all([
-    wantEdh ? getCardDecks(edhrecSlug(c.name)).catch(() => null) : null,
+    mtg && !basic && workerEnabled() ? getCardDecks(slug).catch(() => null) : null,
     comm.communityReady().then(ok => (ok ? comm.communityWithCard(c.game, c.name) : [])).catch(() => []),
   ]);
   if (!box.isConnected) return;
-  const top = edh?.top?.length ? edh.top : edh?.newest || [];
-  if (!top.length && !shared?.length) { box.innerHTML = ''; return; }
+  const top = (edh?.top?.length ? edh.top : edh?.newest || []).filter(t => t.slug !== slug);
   const pct = edh?.decks && edh?.of ? Math.round((edh.decks / edh.of) * 1000) / 10 : null;
-  box.innerHTML = `<h2>Decks with this card</h2>
-    ${top.length ? `<p class="small muted" style="margin:-4px 0 10px">${pct != null ? `In <b>${pct}%</b> of Commander decks that could play it (${edh.decks.toLocaleString()} decks on EDHREC). ` : ''}Most popular commanders running it. Tap one for its average deck and what it'd cost you to build.</p>
-    <div class="hrow pop-row">${top.slice(0, 16).map(t => `<button type="button" class="pop-cmd" data-slug="${esc(t.slug)}" data-name="${esc(t.name)}" data-img="${esc(t.image)}">
+  const tile = (t, lead = false) => `<button type="button" class="pop-cmd${lead ? ' lead' : ''}" data-slug="${esc(t.slug)}" data-name="${esc(t.name)}" data-img="${esc(t.image)}">
       <img src="${esc(t.image)}" alt="" loading="lazy">
-      <span class="t">${esc(t.name)}</span>
-      <span class="s">${t.pct != null ? `In ${t.pct}% of its decks` : ''}${t.decks ? ` · ${t.decks.toLocaleString()}` : ''}</span></button>`).join('')}</div>` : ''}
+      <span class="t">${lead ? 'Build around it' : esc(t.name)}</span>
+      <span class="s">${lead ? 'As your commander' : `${t.pct != null ? `In ${t.pct}% of its decks` : ''}${t.decks ? ` · ${t.decks.toLocaleString()}` : ''}`}</span></button>`;
+  const own = mtg && c.isCommander ? tile({ slug, name: c.name, image: c.imageLarge || c.image }, true) : '';
+  const limitless = `https://limitlesstcg.com/cards?q=${encodeURIComponent(c.name)}`;
+  box.innerHTML = `<h2>Decks with this card</h2>
+    ${mtg ? (top.length || own ? `<p class="small muted" style="margin:-4px 0 10px">${pct != null && !basic ? `In <b>${pct}%</b> of Commander decks that could play it (${edh.decks.toLocaleString()} decks on EDHREC). ` : ''}${top.length ? 'Most popular commanders running it. ' : ''}Tap one for its average deck and what it'd cost you to build.</p>
+      <div class="hrow pop-row">${own}${top.slice(0, 16).map(t => tile(t)).join('')}</div>`
+      : `<p class="small muted" style="margin:-4px 0 10px">${basic ? 'Basic lands are in nearly every deck.' : 'EDHREC doesn’t have deck data for this card yet (new cards take a little while).'} <a href="https://edhrec.com/cards/${esc(slug)}" target="_blank" rel="noopener">Open on EDHREC ↗</a></p>`)
+    : `<p class="small muted" style="margin:-4px 0 10px">Limitless shows the tournament decks that play ${esc(c.name)}: open it there and pick this printing.</p><a class="btn sm" href="${esc(limitless)}" target="_blank" rel="noopener">Find it on Limitless ↗</a>`}
     ${shared?.length ? `<h3 class="dc-h" style="margin-top:14px">Shared on Toploader</h3><div class="list">${shared.map(d => `<button class="li pop-comm" data-cid="${esc(d.id)}" style="width:100%;text-align:left;background:none;border-left:0;border-right:0;border-top:0;color:inherit;font:inherit">
       ${d.image ? `<img class="thumb" src="${esc(d.image)}" alt="" loading="lazy">` : '<span class="thumb ph-thumb"></span>'}
       <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">@${esc(d.handle)}${d.commander ? ` · ${esc(d.commander)}` : ''} · ♥ ${d.likes}</div></div><span class="v">›</span></button>`).join('')}</div>` : ''}`;

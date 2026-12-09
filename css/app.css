@@ -1447,3 +1447,5 @@ html.pt-open, html.pt-open body { overflow: hidden; }
 .pop-cmd img { width: 112px; aspect-ratio: 63 / 88; object-fit: cover; border-radius: 6px; background: var(--panel-2); box-shadow: 0 3px 10px rgba(0,0,0,.25); }
 .pop-cmd .t { font-size: 12.5px; font-weight: 600; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pop-cmd .s { font-size: 11px; color: var(--muted); }
+.pop-cmd.lead img { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pop-cmd.lead .t { color: var(--accent); }
