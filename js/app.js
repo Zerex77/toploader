@@ -183,6 +183,7 @@ async function boot() {
   updateSyncDot();
   updateBadge();
   await route();
+  import('./splash.js').then(m => m.runSplash()).catch(() => document.getElementById('splash')?.remove());
   handleAuthLinks();
   initSync().then(updateSyncDot);
   onAuthChange(user => {

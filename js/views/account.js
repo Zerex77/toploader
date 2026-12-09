@@ -5,6 +5,8 @@ import { sync, push, pull, startSync, exportJSON, importJSON, state, save, markA
 import { confirmBox } from '../ui.js';
 import { APP_VERSION, WEB_URL } from '../config.js';
 
+import { splashOn, setSplash } from '../splash.js';
+
 export function openAccount() {
   const m = modal('<div id="acct"></div>');
   draw(m);
@@ -13,10 +15,12 @@ export function openAccount() {
 function appearanceHtml() {
   const t = state.settings.theme || 'system';
   return `<h3 style="margin-top:22px">Appearance</h3>
-    <div class="seg" id="a-theme" role="group" aria-label="Theme">${[['system', 'System'], ['dark', 'Dark'], ['light', 'Light']].map(([v, l]) => `<button data-t="${v}" class="${t === v ? 'on' : ''}" aria-pressed="${t === v}">${l}</button>`).join('')}</div>`;
+    <div class="seg" id="a-theme" role="group" aria-label="Theme">${[['system', 'System'], ['dark', 'Dark'], ['light', 'Light']].map(([v, l]) => `<button data-t="${v}" class="${t === v ? 'on' : ''}" aria-pressed="${t === v}">${l}</button>`).join('')}</div>
+    <label class="switch-row" style="margin-top:10px"><span><b>Title screen</b><small>The greeting when Toploader opens</small></span><input type="checkbox" id="a-splash" ${splashOn() ? 'checked' : ''}><i aria-hidden="true"></i></label>`;
 }
 
 function wireAppearance(el) {
+  el.querySelector('#a-splash')?.addEventListener('change', e => setSplash(e.target.checked));
   el.querySelector('#a-theme')?.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     state.settings.theme = b.dataset.t; save();
