@@ -65,7 +65,7 @@ function draw() {
       ${searchBox('hs')}
       <section class="h-value h-start">
         <div class="label">Your collection</div>
-        <div class="lcd${booted ? '' : ' boot'}"><div class="lcd-k">${gameOn('pokemon') ? 'IN YOUR BINDER' : 'IN YOUR BOX'}</div><div class="big">0 <span class="unit">CARDS</span></div></div>
+        <div class="lcd${booted ? '' : ' boot'}"><div class="lcd-k">${gameOn('pokemon') ? 'In your binder' : 'In your box'}</div><div class="big">0 <span class="unit">cards</span></div></div>
         <p class="small muted" style="margin:8px 0 12px">${gameOn('pokemon') ? 'Add your first cards to start filling your binder.' : 'Add your first cards to start filling the box.'}</p>
         <div class="start">
           <a class="first" href="#/scan">${ic('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9"/>')}<span><b>Scan cards</b><small>Point your camera. Pile mode handles stacks.</small></span><span class="chev">›</span></a>
@@ -124,15 +124,15 @@ function draw() {
       <div class="row"><div class="label">Your collection</div><span class="spacer"></span>
         <div class="seg sm" id="h-game" role="tablist" aria-label="Game">${[['all', 'All'], ['pokemon', 'Pokémon'], ['mtg', 'MTG']].map(([k, l]) => `<button role="tab" aria-selected="${k === g}" data-g="${k}" class="${k === g ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${valueSide ? `<div class="lcd${booted ? '' : ' boot'}">
-        <div class="lcd-k">BINDER VALUE</div>
+        <div class="lcd-k">Binder value</div>
         <div class="big" id="h-big">${money(value)}</div>
         <div class="lcd-d small">${chg != null ? deltaHtml(chg, startV) + ` past ${rangeLabel.toLowerCase()}` : 'Your value chart fills in as prices update each day.'}</div>
       </div>
       <div class="chart-wrap sm">${sparkline(s.map(x => ({ d: x.day, v: x.poke ?? 0 })), { w: 600, h: 96, holo: true })}</div>
       <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="h-facts small muted"><span><b class="mono">${scopedCount.toLocaleString()}</b> cards · <b class="mono">${setCount}</b> ${setCount === 1 ? 'set' : 'sets'}</span>${thisWeek ? `<span>+${thisWeek} this week</span>` : ''}</div>` : `<div class="lcd${booted ? '' : ' boot'}">
-        <div class="lcd-k">IN YOUR BOX</div>
-        <div class="big"><span id="h-big">${scopedCount.toLocaleString()}</span> <span class="unit">${scopedCount === 1 ? 'CARD' : 'CARDS'}</span></div>
+        <div class="lcd-k">In your box</div>
+        <div class="big"><span id="h-big">${scopedCount.toLocaleString()}</span> <span class="unit">${scopedCount === 1 ? 'card' : 'cards'}</span></div>
         <div class="lcd-d small">${thisWeek ? `+${thisWeek} this week · ` : ''}${setCount} ${setCount === 1 ? 'set' : 'sets'} · ${deckCount} ${deckCount === 1 ? 'deck' : 'decks'}</div>
         <div class="lcd-bars" aria-label="Cards added each day, last two weeks">${perDay.map((n, k) => `<i style="height:${n ? Math.max(14, Math.round(n / peak * 100)) : 6}%" class="${n ? 'on' : ''}" title="${days[k]}: ${n}"></i>`).join('')}</div>
       </div>`}

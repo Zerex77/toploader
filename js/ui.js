@@ -53,6 +53,9 @@ export function modal(html, { onClose } = {}) {
   bg.className = 'modal-bg';
   bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true" tabindex="-1"><div class="grab" aria-hidden="true"></div>${html}</div>`;
   root.appendChild(bg);
+  // Ignore taps for a moment: a quick second tap meant for the screen behind must not hit the sheet.
+  bg.classList.add('shield');
+  setTimeout(() => bg.classList.remove('shield'), 350);
   const sheet = bg.firstElementChild;
   const title = sheet.querySelector('h3');
   if (title) { title.id ||= 'dlg-' + Math.random().toString(36).slice(2, 8); sheet.setAttribute('aria-labelledby', title.id); }

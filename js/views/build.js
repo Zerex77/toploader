@@ -13,6 +13,7 @@ import { analyzeMtg, analyzePokemon } from '../power.js';
 import { manaHtml } from '../mana.js';
 import { canCoach, loadCoach, coach, typeGroup } from '../coach.js';
 import { diffDecks, showDeckDiff } from './deckdiff.js';
+import { showcase, scStat, scBtn, ICONS } from '../showcase.js';
 import { reduced, bump } from '../motion.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G'];
@@ -31,8 +32,19 @@ let coachData = null, coachErr = null, celebrated = false, unsub = null, filled 
 const S = () => (state.settings.bld ||= { size: 3, prices: true, tap: 'add', haptics: true, sound: true, hideIn: false });
 const setS = (k, v) => { S()[k] = v; saveState(); };
 const deck = () => getRecord(id)?.data;
-const stack = () => { if (!stacks.has(id)) stacks.set(id, { undo: [], redo: [] }); return stacks.get(id); };
-const snap = d => JSON.parse(JSON.stringify({ cards: d.cards, priced: d.priced || {}, commander: d.commander || '', image: d.image || null, format: d.format }));
+// Undo history is kept on the phone too, so it survives closing the app.
+const UKEY = () => 'toploader:undo:' + id;
+const stack = () => {
+  if (!stacks.has(id)) {
+    let st = { undo: [], redo: [] };
+    try { const v = JSON.parse(localStorage.getItem(UKEY()) || 'null'); if (v?.undo) st = v; } catch { /* none */ }
+    stacks.set(id, st);
+  }
+  return stacks.get(id);
+};
+const keepStack = () => { try { const st = stack(); localStorage.setItem(UKEY(), JSON.stringify({ undo: st.undo.slice(-40), redo: st.redo.slice(-40) })); } catch { /* storage full: undo still works this session */ } };
+// A snapshot is the card list and commander; card details (prices, images) are only ever added, so they stay.
+const snap = d => JSON.parse(JSON.stringify({ cards: d.cards, commander: d.commander || '', image: d.image || null, format: d.format }));
 const isCmdDeck = d => d.game === 'mtg' && (d.format === 'commander' || commanders(d).length > 0);
 const size = d => (isCmdDeck(d) ? 100 : 60);
 const mainCards = d => d.cards.filter(c => c.board !== 'maybe' && c.board !== 'side');
@@ -107,6 +119,7 @@ function commit(next, { quiet = false } = {}) {
   if (st.undo.length > 100) st.undo.shift();
   st.redo = [];
   saveDeckRecord(id, next);
+  keepStack();
   afterChange(quiet);
 }
 function afterChange(quiet) {
@@ -127,16 +140,20 @@ function afterChange(quiet) {
   if (total(d) < size(d)) celebrated = false;
 }
 function undo() {
-  const st = stack(); if (!st.undo.length) return;
-  st.redo.push(snap(deck()));
-  saveDeckRecord(id, { ...deck(), ...st.undo.pop() });
-  haptic(); blip(false); afterChange(true);
+  return serial(() => {
+    const st = stack(); if (!st.undo.length) return;
+    st.redo.push(snap(deck()));
+    saveDeckRecord(id, { ...deck(), ...st.undo.pop() });
+    keepStack(); haptic(); blip(false); afterChange(true);
+  });
 }
 function redo() {
-  const st = stack(); if (!st.redo.length) return;
-  st.undo.push(snap(deck()));
-  saveDeckRecord(id, { ...deck(), ...st.redo.pop() });
-  haptic(); blip(); afterChange(true);
+  return serial(() => {
+    const st = stack(); if (!st.redo.length) return;
+    st.undo.push(snap(deck()));
+    saveDeckRecord(id, { ...deck(), ...st.redo.pop() });
+    keepStack(); haptic(); blip(); afterChange(true);
+  });
 }
 let pingT;
 function savedPing() {
@@ -150,33 +167,56 @@ function savedPing() {
 
 /* ---------- deck edits ---------- */
 
-async function addCard(entry, { board = 'main', img = null } = {}) {
-  const cur = deck();
-  const print = entry.item && cur.game === 'mtg' ? printFromItem(entry.item) : null;
-  const info = entry.info || infoFor(cur.game, entry.card);
-  const r = await addToDeck(cur, entry.name, { board, info, print });
-  if (r.error) {
-    haptic('medium');
-    const t = root.querySelector(`.bd-tile[data-n="${CSS.escape(entry.name)}"]`);
-    t?.animate?.([{ transform: 'translateX(0)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(0)' }], { duration: 240 });
-    return toast(r.error);
-  }
-  commit({ ...deck(), cards: r.deck.cards, priced: r.deck.priced });
-  haptic(); blip();
-  if (board === 'main') flyToTray(img);
-  else toast(`${entry.name} is on the maybeboard`);
+// Every edit runs one at a time, in tap order, on the deck as it is right then: fast taps can't
+// overwrite each other.
+let queue = Promise.resolve();
+function serial(fn) {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => {});
+  return run;
 }
-function removeOne(name, board = 'main') {
+function commitSafe(next, opts) {
+  try { commit(next, opts); return true; } catch (e) {
+    console.error(e);
+    toast('Couldn’t save that change. Your deck is safe; try again.');
+    return false;
+  }
+}
+
+function addCard(entry, { board = 'main', img = null } = {}) {
+  return serial(async () => {
+    if (!deck()) return;
+    const print = entry.item && deck().game === 'mtg' ? printFromItem(entry.item) : null;
+    const info = entry.info || infoFor(deck().game, entry.card);
+    let r = await addToDeck(deck(), entry.name, { board, info, print });
+    // The lookup may have taken a moment: apply the add to the deck as it is now.
+    if (!r.error) r = await addToDeck(deck(), entry.name, { board, info: r.deck.priced?.[norm(entry.name)] || info, print });
+    if (r.error) {
+      haptic('medium');
+      const t = root?.querySelector(`.bd-tile[data-n="${CSS.escape(entry.name)}"]`);
+      t?.animate?.([{ transform: 'translateX(0)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(0)' }], { duration: 240 });
+      toast(r.error);
+      return;
+    }
+    if (!commitSafe({ ...deck(), cards: r.deck.cards, priced: r.deck.priced })) return;
+    haptic(); blip();
+    if (board === 'main') flyToTray(img);
+    else toast(`${entry.name} is on the maybeboard`);
+  });
+}
+function removeOne(name, board = 'main') { return serial(() => removeOneNow(name, board)); }
+function removeOneNow(name, board) {
   const cur = deck();
   const cards = cur.cards.map(c => ({ ...c }));
   const i = cards.findIndex(c => norm(c.name) === norm(name) && (board === 'any' ? c.board !== 'maybe' && c.board !== 'side' : (c.board || 'main') === board));
   if (i < 0) return;
   if (cards[i].qty > 1) cards[i].qty -= 1; else cards.splice(i, 1);
   const wasCmd = board === 'commander';
-  commit({ ...cur, cards, ...(wasCmd ? { commander: cards.find(c => c.board === 'commander')?.name || '' } : {}) });
+  commitSafe({ ...cur, cards, ...(wasCmd ? { commander: cards.find(c => c.board === 'commander')?.name || '' } : {}) });
   haptic(); blip(false);
 }
-function toMaybe(name) {
+function toMaybe(name) { return serial(() => toMaybeNow(name)); }
+function toMaybeNow(name) {
   const cur = deck();
   let cards = cur.cards.map(c => ({ ...c }));
   const i = cards.findIndex(c => c.board === 'main' && norm(c.name) === norm(name));
@@ -184,7 +224,7 @@ function toMaybe(name) {
   const line = cards[i];
   if (line.qty > 1) line.qty -= 1; else cards.splice(i, 1);
   if (!cards.some(c => c.board === 'maybe' && norm(c.name) === norm(name))) cards.push({ ...line, qty: 1, board: 'maybe' });
-  commit({ ...cur, cards });
+  commitSafe({ ...cur, cards });
   toast(`Moved ${name} to the maybeboard`);
 }
 function maybeToDeck(name) {
@@ -318,10 +358,11 @@ function drawGrid() {
       : `No cards match.${activeFilters() ? ' <button class="btn sm" id="bd-clear">Clear filters</button>' : ''}`);
     return;
   }
-  const limit = f.src === 'mine' ? Math.max(90, mineShown) : list.length;
+  // Keep the number of big card pictures on screen sane (old phones run out of memory).
+  const limit = Math.max(90, mineShown);
   out.innerHTML = `<div class="bd-cards s${S().size}">${list.slice(0, limit).map(e => tileHtml(e, d)).join('')}</div>
     ${list.length > limit ? `<button class="btn block" id="bd-more">Show more (${list.length - limit})</button>` : ''}
-    ${f.src === 'all' && allMore ? '<button class="btn block" id="bd-more-all">Load more cards</button>' : ''}`;
+    ${f.src === 'all' && allMore && list.length <= limit ? '<button class="btn block" id="bd-more-all">Load more cards</button>' : ''}`;
 }
 let shown = [], mineShown = 90;
 
@@ -380,6 +421,7 @@ function drawFilters() {
   ].join('');
 }
 function refilter() {
+  mineShown = 90;
   saveFilters();
   drawFilters();
   if (f.src === 'all') loadAll(); else if (f.src === 'mine') { mineShown = 90; drawGrid(); }
@@ -467,72 +509,83 @@ function autoComplete() {
     next = setBasic(next, name, inDeckN(next, name) + q);
   }
   const diff = diffDecks(d.cards, next.cards);
-  showDeckDiff(diff, { title: 'Auto-complete', note: `Fills ${want - n - open} slot${want - n - open === 1 ? '' : 's'}: your cards first, then the most played picks for ${esc(coachData.commander)}, then lands.${open ? ` ${open} slot${open === 1 ? ' stays' : 's stay'} open: not enough suggestions left.` : ''}`, applyLabel: 'Add these cards', onApply: () => { commit(next); toast('Deck filled. Undo is at the top if you change your mind.'); } });
+  showDeckDiff(diff, { title: 'Auto-complete', note: `Fills ${want - n - open} slot${want - n - open === 1 ? '' : 's'}: your cards first, then the most played picks for ${esc(coachData.commander)}, then lands.${open ? ` ${open} slot${open === 1 ? ' stays' : 's stay'} open: not enough suggestions left.` : ''}`, applyLabel: 'Add these cards', onApply: () => serial(() => { if (commitSafe(next)) toast('Deck filled. Undo is at the top if you change your mind.'); }) });
 }
 
-/* ---------- card preview (long press, or tap with Preview mode) ---------- */
+/* ---------- card showcase (long press, or tap with Preview mode) ---------- */
 
-function openPreview(name, list = shown) {
+// Where card `name` sits on screen right now (a grid tile or a row in the deck list).
+function tileImg(name) {
+  const q = CSS.escape(name);
+  return root?.querySelector(`.bd-tile[data-n="${q}"] img, .bd-tile[data-n="${q}"]`) || tray?.querySelector(`.bt-row[data-n="${q}"] img`) || null;
+}
+
+function openPreview(name, list = shown, from = null) {
   const d0 = deck();
-  let i = Math.max(0, list.findIndex(e => e.name === name));
-  let e = list[i] || { name, img: d0.priced?.[norm(name)]?.image, info: d0.priced?.[norm(name)] || null, own: ownedIndex(d0.game).get(norm(name)) || 0, type: d0.priced?.[norm(name)]?.t || '' };
-  const m = modal('<div id="pv"></div>');
-  m.el.classList.add('pv-sheet');
-  const el = m.el.querySelector('#pv');
-  const draw = () => {
+  if (!list?.length) list = [{ name, img: d0.priced?.[norm(name)]?.image, info: d0.priced?.[norm(name)] || null, own: ownedIndex(d0.game).get(norm(name)) || 0, type: d0.priced?.[norm(name)]?.t || '' }];
+  const start = Math.max(0, list.findIndex(e => e.name === name));
+  const render = e => {
     const d = deck();
     const n = inDeckN(d, e.name);
     const isCmdr = commanders(d).some(c => norm(c.name) === norm(e.name));
-    const legendary = d.game === 'mtg' && /Legendary.*Creature|can be your commander/i.test((e.type || e.info?.t || '') + ' ' + (e.oracle || ''));
+    const type = e.type || e.info?.t || '';
+    const legendary = d.game === 'mtg' && /Legendary.*Creature|can be your commander/i.test(type + ' ' + (e.oracle || ''));
     const use = (deckUsage(d.game).get(norm(e.name)) || []).filter(x => x.id !== id);
     const r = coachData?.recs.find(x => norm(x.name) === norm(e.name));
     const maybe = d.cards.some(c => c.board === 'maybe' && norm(c.name) === norm(e.name));
-    el.innerHTML = `<div class="pv-top"><button class="btn sm" data-close>Close</button>${list.length > 1 ? `<span class="small muted">${i + 1} / ${list.length}</span>` : ''}</div>
-      <div class="pv-art">${list.length > 1 ? '<button class="pv-nav prev" aria-label="Previous card">‹</button>' : ''}
-        ${(e.imgL || e.img) ? `<img src="${esc(e.imgL || e.img)}" alt="${esc(e.name)}">` : `<span class="bd-ph big">${esc(e.name)}</span>`}
-        ${list.length > 1 ? '<button class="pv-nav next" aria-label="Next card">›</button>' : ''}</div>
-      <h3 class="pv-name">${esc(e.name)} ${d.game === 'mtg' ? `<span class="mc">${manaHtml(e.mc || e.info?.mc, e.cmc ?? e.info?.cmc, typeGroup(e.type || e.info?.t) === 'Land')}</span>` : ''}</h3>
-      <div class="pv-facts">
-        <span class="${e.own ? 'own' : ''}">${e.own ? `You own ${e.own}` : 'Not in your collection'}</span>
-        ${n ? `<span class="in">${n} in this deck</span>` : ''}${maybe ? '<span>On the maybeboard</span>' : ''}
-        ${use.length ? `<span>Also in ${esc(use.map(x => x.name).join(', '))}</span>` : ''}
-        ${e.price != null || e.info?.price != null ? `<span>${money(e.price ?? e.info.price)}</span>` : ''}
-        ${r ? `<span class="hot">In ${Math.round(r.pct * 100)}% of ${esc(coachData.commander)} decks${r.syn > 0.1 ? ` · +${Math.round(r.syn * 100)}% synergy` : ''}</span>` : ''}
-      </div>
-      <div class="pv-acts">
-        ${n && isCmdDeck(d) && !isBasic(e.name) && !e.info?.any ? '' : `<button class="btn primary" data-a="add">${n ? `+ Add another (${n})` : '+ Add to deck'}</button>`}
-        ${n ? '<button class="btn" data-a="remove">− Remove one</button>' : ''}
-        ${maybe ? '' : '<button class="btn" data-a="maybe">Maybeboard</button>'}
-        ${legendary && !isCmdr ? '<button class="btn" data-a="cmd">Make commander</button>' : ''}
-        ${e.card?.key || e.info?.key ? `<a class="btn" href="#/card/${encodeURIComponent(e.card?.key || e.info.key)}">Card page</a>` : ''}
-      </div>`;
+    const multi = !isCmdDeck(d) || isBasic(e.name) || e.info?.any;
+    const price = e.price ?? e.info?.price;
+    const canAdd = !n || multi;
+    return {
+      name: e.name, img: e.img, imgL: e.imgL || e.img,
+      html: `<div class="sc-head"><div class="grow"><h2 class="sc-name">${esc(e.name)}</h2><div class="sc-sub">${esc(type)}</div></div>
+          ${d.game === 'mtg' ? `<span class="sc-mana">${manaHtml(e.mc || e.info?.mc, e.cmc ?? e.info?.cmc, typeGroup(type) === 'Land')}</span>` : ''}</div>
+        <div class="sc-badges">${isCmdr ? '<span class="sc-badge gold">★ Commander</span>' : ''}${n ? `<span class="sc-badge tag">${n > 1 ? `${n} in this deck` : 'In this deck'}</span>` : ''}${maybe ? '<span class="sc-badge">On the maybeboard</span>' : ''}
+          ${r ? `<span class="sc-badge gold">In ${Math.round(r.pct * 100)}% of ${esc(coachData.commander.split(',')[0])} decks</span>` : ''}</div>
+        <div class="sc-stats">
+          ${scStat('You own', e.own ? String(e.own) : '0', e.own ? 'in your collection' : 'not yet')}
+          ${scStat('Price', price != null ? money(price) : '—', 'cheapest')}
+          ${scStat('Other decks', String(use.length), use.length ? esc(use.map(x => x.name).join(', ')) : 'none')}
+        </div>
+        <div class="sc-cta">
+          ${canAdd ? `<button type="button" class="btn primary" data-act="add">${n ? `Add another · ${n + 1}` : 'Add to deck'}</button>` : '<button type="button" class="btn" disabled>In the deck ✓</button>'}
+          ${n && !isCmdr ? `<button type="button" class="btn" data-act="remove" aria-label="Remove one">${ICONS.minus}</button>` : ''}
+        </div>
+        <div class="sc-acts">
+          ${maybe ? scBtn('frommaybe', 'Off maybe', ICONS.maybe, 'on') : scBtn('maybe', 'Maybeboard', ICONS.maybe)}
+          ${legendary && !isCmdr ? scBtn('cmd', 'Commander', ICONS.crown) : ''}
+          ${n ? scBtn('cut', 'Take out', ICONS.trash, 'danger') : ''}
+        </div>
+        ${e.oracle ? `<div class="sc-sec"><h4>Rules text</h4><div class="sc-rules">${esc(e.oracle).replace(/\n/g, '<br>')}</div></div>` : ''}
+        ${use.length ? `<div class="sc-sec"><h4>Also in</h4><div class="sc-rules">${esc(use.map(x => x.name).join(' · '))}</div></div>` : ''}`,
+    };
   };
-  el.addEventListener('click', async ev => {
-    const nav = ev.target.closest('.pv-nav');
-    if (nav) { i = (i + (nav.classList.contains('next') ? 1 : -1) + list.length) % list.length; e = list[i]; haptic(); return draw(); }
-    const a = ev.target.closest('[data-a]')?.dataset.a; if (!a) return;
-    if (a === 'add') await addCard(e, { img: el.querySelector('.pv-art img') });
-    else if (a === 'remove') removeOne(e.name, 'any');
-    else if (a === 'maybe') await addCard(e, { board: 'maybe' });
-    else if (a === 'cmd') {
-      const d = deck();
-      let base = d;
-      if (!inDeckN(d, e.name)) { const r = await addToDeck(d, e.name, { info: e.info || infoFor(d.game, e.card), print: e.item ? printFromItem(e.item) : null }); if (r.error) return toast(r.error); base = { ...d, cards: r.deck.cards, priced: r.deck.priced }; }
-      commit(setCommander(base, base.cards.find(c => norm(c.name) === norm(e.name) && c.board === 'main')?.name || e.name, { from: 'main' }));
-      coachData = null; coachErr = null;
-      toast(`${e.name} is your commander`);
-      drawFilters();
-    }
-    draw();
+  const api = showcase({
+    items: list, index: start, from: from || tileImg(name), fromFor: i => tileImg(list[i].name), render,
+    onClick: async (ev, sc) => {
+      const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
+      const e = sc.item();
+      const act = b.dataset.act;
+      if (act === 'add') { b.disabled = true; await addCard(e); bump(b); }
+      else if (act === 'remove') removeOne(e.name, 'any');
+      else if (act === 'cut') { await serial(() => { const d = deck(); const cards = d.cards.filter(c => !(c.board !== 'maybe' && c.board !== 'side' && c.board !== 'commander' && norm(c.name) === norm(e.name))); commitSafe({ ...d, cards }); }); toast(`Took ${e.name} out`); }
+      else if (act === 'maybe') await addCard(e, { board: 'maybe' });
+      else if (act === 'frommaybe') await serial(() => { const d = deck(); commitSafe({ ...d, cards: d.cards.filter(c => !(c.board === 'maybe' && norm(c.name) === norm(e.name))) }); });
+      else if (act === 'cmd') {
+        await serial(async () => {
+          const d = deck();
+          let base = d;
+          if (!inDeckN(d, e.name)) { const r = await addToDeck(d, e.name, { info: e.info || infoFor(d.game, e.card), print: e.item ? printFromItem(e.item) : null }); if (r.error) return toast(r.error); base = { ...deck(), cards: r.deck.cards, priced: r.deck.priced }; }
+          commitSafe(setCommander(base, base.cards.find(c => norm(c.name) === norm(e.name) && c.board === 'main')?.name || e.name, { from: 'main' }));
+        });
+        coachData = null; coachErr = null;
+        toast(`${e.name} is your commander`);
+        drawFilters();
+      }
+      sc.redraw();
+    },
   });
-  // Swipe left/right on the picture to flip through the cards.
-  let x0 = null;
-  el.addEventListener('pointerdown', ev => { if (ev.target.closest('.pv-art')) x0 = ev.clientX; });
-  el.addEventListener('pointerup', ev => {
-    if (x0 == null) return; const dx = ev.clientX - x0; x0 = null;
-    if (Math.abs(dx) > 50 && list.length > 1) { i = (i + (dx < 0 ? 1 : -1) + list.length) % list.length; e = list[i]; haptic(); draw(); }
-  });
-  draw();
+  return api;
 }
 
 /* ---------- the deck tray and its panel ---------- */
@@ -618,7 +671,7 @@ function drawPanel() {
         </div>`;
       }).join('')}`;
     }).join('') : emptyMsg('Your deck is empty. Tap cards above to add them.');
-    if (d.game === 'mtg') body = `<div class="bt-quick"><button class="btn sm" id="bt-lands">Basic lands</button>${canCoach(d) ? '<button class="btn sm" id="bt-coach">Get suggestions</button>' : ''}<a class="btn sm" href="#/deck/${encodeURIComponent(id)}">Deck page</a></div>` + body;
+    if (d.game === 'mtg') body = `<div class="bt-quick"><button class="btn sm" id="bt-lands">Basic lands</button>${canCoach(d) ? '<button class="btn sm" id="bt-coach">Get suggestions</button>' : ''}</div>` + body;
   } else if (panelTab === 'maybe') {
     body = maybe.length ? maybe.map(l => `<div class="bt-row" data-n="${esc(l.name)}" data-b="maybe">
       ${(l.print?.image || d.priced?.[norm(l.name)]?.image) ? `<img src="${esc(l.print?.image || d.priced[norm(l.name)].image)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
@@ -742,27 +795,41 @@ export function render(el, param) {
     const t = e.target.closest('.bd-tile'); if (!t || t.classList.contains('skel')) return;
     press = { t, x: e.clientX, y: e.clientY, long: false };
     t.classList.add('pressing');
-    press.timer = setTimeout(() => { if (!press) return; press.long = true; t.classList.remove('pressing'); haptic('medium'); openPreview(t.dataset.n); }, 430);
+    press.timer = setTimeout(() => { if (!press) return; press.long = true; t.classList.remove('pressing'); haptic('medium'); openPreview(t.dataset.n, shown, t.querySelector('img') || t); }, 480);
   });
   const cancel = () => { if (!press) return; clearTimeout(press.timer); press.t.classList.remove('pressing'); };
   g.addEventListener('pointermove', e => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) { cancel(); press = null; } });
   g.addEventListener('pointercancel', () => { cancel(); press = null; });
   g.addEventListener('contextmenu', e => { if (e.target.closest('.bd-tile')) e.preventDefault(); });
+  // Act when the finger lifts, not on the browser's click: phones swallow clicks from quick
+  // successive taps (they look like a double tap), and every tap has to count while building.
+  const tapTile = t => {
+    const entry = shown.find(x => x.name === t.dataset.n);
+    if (!entry) return;
+    if (S().tap === 'peek') return openPreview(entry.name, shown, t.querySelector('img') || t);
+    addCard(entry, { img: t.querySelector('img') });
+  };
+  let lastUp = 0;
+  g.addEventListener('pointerup', e => {
+    const p = press; cancel(); press = null;
+    if (!p || p.long || e.button > 0) return;
+    const t = e.target.closest('.bd-tile');
+    if (t !== p.t) return;
+    lastUp = Date.now();
+    tapTile(t);
+  });
   g.addEventListener('click', async e => {
     const t = e.target.closest('.bd-tile');
     if (t && !t.classList.contains('skel')) {
-      const p = press; cancel(); press = null;
-      if (p?.long) return;
-      const entry = shown.find(x => x.name === t.dataset.n);
-      if (!entry) return;
-      if (S().tap === 'peek') return openPreview(entry.name);
-      return addCard(entry, { img: t.querySelector('img') });
+      // Already handled on pointerup; a click with no pointer before it is the keyboard (Enter/Space).
+      if (Date.now() - lastUp < 800 || e.detail > 0) return;
+      return tapTile(t);
     }
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.src) return showSrc(b.dataset.src);
     if (b.id === 'bd-clear') { f.colors.clear(); f.mv = null; f.type = ''; f.role = ''; f.rarity = ''; f.q = ''; root.querySelector('#bd-q').value = ''; drawTray(); return refilter(); }
     if (b.id === 'bd-more') { mineShown += 120; return drawGrid(); }
-    if (b.id === 'bd-more-all') { allPage++; b.disabled = true; b.textContent = 'Loading…'; return loadAll(true); }
+    if (b.id === 'bd-more-all') { if (shown.length > mineShown) { mineShown += 120; return drawGrid(); } allPage++; b.disabled = true; b.textContent = 'Loading…'; return loadAll(true); }
     if (b.id === 'co-retry') { coachErr = null; return drawCoach(); }
     if (b.id === 'co-auto') return autoComplete();
     if (b.dataset.af) { state.settings.coachAdds = b.dataset.af; saveState(); return drawCoach(); }
@@ -776,17 +843,21 @@ export function render(el, param) {
     const out = root.querySelector('#bd-grid');
     if (b.dataset.swap != null) {
       const s = out._coach.swaps[Number(b.dataset.swap)];
-      const cur = deck();
-      const cards = cur.cards.map(c => ({ ...c }));
-      const i = cards.findIndex(c => (c.board || 'main') === 'main' && norm(c.name) === norm(s.out.name));
-      if (i >= 0) { if (cards[i].qty > 1) cards[i].qty--; else cards.splice(i, 1); }
-      cards.push({ qty: 1, name: s.in.name, board: 'main' });
-      const priced = { ...(cur.priced || {}) };
-      if (s.in.info) priced[norm(s.in.name)] = s.in.info;
       const tile = b.closest('.co-swap');
-      tile?.animate?.([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(40px)' }], { duration: 220, easing: 'ease-in' });
+      b.disabled = true;
+      tile?.animate?.([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(40px)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' });
       haptic(); blip();
-      setTimeout(() => { commit({ ...cur, cards, priced }); toast(`Swapped ${s.out.name} for ${s.in.name}`); }, reduced() ? 0 : 200);
+      serial(async () => {
+        if (!reduced()) await new Promise(r => setTimeout(r, 200));
+        const cur = deck();
+        const cards = cur.cards.map(c => ({ ...c }));
+        const i = cards.findIndex(c => (c.board || 'main') === 'main' && norm(c.name) === norm(s.out.name));
+        if (i >= 0) { if (cards[i].qty > 1) cards[i].qty--; else cards.splice(i, 1); }
+        if (!cards.some(c => (c.board || 'main') === 'main' && norm(c.name) === norm(s.in.name))) cards.push({ qty: 1, name: s.in.name, board: 'main' });
+        const priced = { ...(cur.priced || {}) };
+        if (s.in.info) priced[norm(s.in.name)] = s.in.info;
+        if (commitSafe({ ...cur, cards, priced })) toast(`Swapped ${s.out.name} for ${s.in.name}`);
+      });
       return;
     }
     if (b.dataset.cut) { removeOne(b.dataset.cut, 'main'); return toast(`Cut ${b.dataset.cut}`); }
@@ -795,7 +866,7 @@ export function render(el, param) {
 
   // Tray: tap the bar to open the deck list.
   tray.addEventListener('click', e => {
-    if (e.target.closest('#bt-toggle')) { panelOpen = !panelOpen; haptic(); drawTray(); return; }
+    if (e.target.closest('#bt-toggle')) { panelOpen = !panelOpen; haptic(); drawTray(); if (panelOpen) { const p = tray.querySelector('#bt-panel'); p.classList.add('shield'); setTimeout(() => p.classList.remove('shield'), 380); } return; }
     const pt = e.target.closest('[data-pt]'); if (pt) { panelTab = pt.dataset.pt; return drawPanel(); }
     const row = e.target.closest('.bt-row');
     if (e.target.closest('[data-peekdeck]')) {
@@ -806,6 +877,7 @@ export function render(el, param) {
       const list = lines.map(c => { const i = dd.priced?.[norm(c.name)] || {}; return { name: c.name, img: c.print?.image || i.image || (isBasic(c.name) ? basicImage(c.name) : null), info: i, own: own.get(norm(c.name)) || 0, type: i.t || '', mc: i.mc, cmc: i.cmc, price: c.print?.price ?? i.price ?? null }; });
       return openPreview(name, list);
     }
+    if (row && e.target.closest('[data-minus], [data-plus]') && e.detail > 0) return; // handled on pointerup
     if (row && e.target.closest('[data-minus]')) {
       const b = row.dataset.b;
       if (b === 'commander') return confirmBox(`Take ${row.dataset.n} out of the deck? It’s your commander.`, 'Remove').then(ok => ok && removeOne(row.dataset.n, 'commander'));
@@ -813,18 +885,29 @@ export function render(el, param) {
     }
     if (row && e.target.closest('[data-plus]')) { const dd = deck(); return addCard({ name: row.dataset.n, info: dd.priced?.[norm(row.dataset.n)] || null }); }
     if (row && e.target.closest('[data-todeck]')) return maybeToDeck(row.dataset.n);
-    if (e.target.closest('#bt-lands')) return import('./lands.js').then(m => m.openLands({ deck, save: next => commit(next) }));
+    if (e.target.closest('#bt-lands')) return import('./lands.js').then(m => m.openLands({ deck, save: next => serial(() => commitSafe(next)) }));
     if (e.target.closest('#bt-coach')) { panelOpen = false; drawTray(); return showSrc('coach'); }
     const find = e.target.closest('[data-find]');
     if (find) {
       const k = find.dataset.find;
       panelOpen = false; drawTray();
-      if (k === 'lands') return import('./lands.js').then(m => m.openLands({ deck, save: next => commit(next) }));
+      if (k === 'lands') return import('./lands.js').then(m => m.openLands({ deck, save: next => serial(() => commitSafe(next)) }));
       f.role = k; f.type = ''; f.mv = null;
       const mineHits = ownedEntries().filter(x => x.roles.includes(k) && passes(x, deck())).length;
       showSrc(mineHits ? 'mine' : 'all');
       toast(mineHits ? `${mineHits} ${ROLES.find(r => r[0] === k)[1].toLowerCase()} card${mineHits === 1 ? '' : 's'} in your collection` : `Showing ${ROLES.find(r => r[0] === k)[1].toLowerCase()} from every card`);
     }
+  });
+
+  // The − and + steppers act on finger-up too, so quick repeated taps all count.
+  tray.addEventListener('pointerup', e => {
+    const step = e.target.closest('[data-minus], [data-plus]');
+    const row = step?.closest('.bt-row');
+    if (!row || e.button > 0) return;
+    if (step.hasAttribute('data-plus')) { const dd = deck(); return addCard({ name: row.dataset.n, info: dd.priced?.[norm(row.dataset.n)] || null }); }
+    const b = row.dataset.b;
+    if (b === 'commander') return confirmBox(`Take ${row.dataset.n} out of the deck? It’s your commander.`, 'Remove').then(ok => ok && removeOne(row.dataset.n, 'commander'));
+    removeOne(row.dataset.n, b);
   });
 
   // Keyboard: ⌘Z / ⌘⇧Z.

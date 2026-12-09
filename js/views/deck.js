@@ -253,11 +253,19 @@ function draw() {
   root.querySelector('#k-sort').onchange = e => { state.settings.deckSort = e.target.value; saveSettings(); draw(); };
   root.querySelector('#k-view').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) { state.settings.deckView = b.dataset.v; saveSettings(); draw(); } };
   root.querySelector('#k-curve')?.addEventListener('click', () => openPower(deck(), analysis(deck())));
-  root.querySelectorAll('.tappable-card').forEach(c => c.addEventListener('click', () => openDeckCard({ deck, save, name: c.dataset.line, board: c.dataset.board, big: true })));
+  // Tapping a card lifts it into the showcase; swipe there to flip through the deck in screen order.
+  const inspect = (sel, el) => {
+    const els = [...root.querySelectorAll(sel)];
+    const list = els.map(x => ({ name: x.dataset.line, board: x.dataset.board || 'main' }));
+    const art = x => x && (x.querySelector('img') || x);
+    const find = it => art([...root.querySelectorAll(sel)].find(x => x.dataset.line === it.name && (x.dataset.board || 'main') === it.board));
+    openDeckCard({ deck, save, name: el.dataset.line, board: el.dataset.board || 'main', from: art(el), list, fromFor: i => find(list[i]) });
+  };
+  root.querySelectorAll('.tappable-card').forEach(c => c.addEventListener('click', () => inspect('.tappable-card', c)));
   root.querySelector('#k-autotag')?.addEventListener('click', () => runAutoTag());
   root.querySelectorAll('.deck-line.tappable').forEach(row => row.addEventListener('click', e => {
     if (e.target.closest('button, a')) return;
-    openDeckCard({ deck, save, name: row.dataset.line, board: row.dataset.board });
+    inspect('.deck-line.tappable', row);
   }));
   root.querySelector('#k-add').onclick = () => { if (isPreview(id)) openBuilder({ deck, save }); else location.hash = '#/build/' + encodeURIComponent(id); };
   root.querySelector('#k-build')?.addEventListener('click', () => openBuildPlan());

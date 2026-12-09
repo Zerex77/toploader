@@ -74,7 +74,7 @@ function draw() {
   root.innerHTML = `
     <div class="navbar"><a class="back-btn" href="#/collection" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><span class="spacer"></span></div>
     <div class="detail">
-      <div class="art" id="d-art"><img src="${esc(c.imageLarge || c.image || '')}" alt="${esc(c.name)}"></div>
+      <div class="art" id="d-art"><img src="${esc(c.image || c.imageLarge || '')}" data-large="${esc(c.imageLarge || '')}" alt="${esc(c.name)}"></div>
       <div>
         <div class="row wrap">${gameChip(c.game)}${c.rarity ? `<span class="chip">${esc(c.rarity)}</span>` : ''}</div>
         <h1 style="margin-top:8px">${esc(c.name)}</h1>
@@ -121,6 +121,21 @@ function draw() {
       </div>
     </div>`;
   tilt(root.querySelector('#d-art'));
+  // Start with the picture that's already loaded (the one that flew in), then sharpen it.
+  const hero = root.querySelector('#d-art img');
+  if (hero?.dataset.large && hero.dataset.large !== hero.getAttribute('src')) {
+    const big = new Image(); big.src = hero.dataset.large;
+    big.decode?.().then(() => { if (hero.isConnected) hero.src = big.src; }).catch(() => {});
+  }
+  // Tap the card to inspect it full screen.
+  root.querySelector('#d-art')?.addEventListener('click', async () => {
+    const { showcase } = await import('../showcase.js');
+    const foil = /foil|etched/i.test(finish || '') && finish !== 'nonfoil';
+    showcase({ items: [c], from: hero, render: x => ({ name: x.name, img: x.image, imgL: x.imageLarge || x.image, foil,
+      html: `<div class="sc-head"><div class="grow"><h2 class="sc-name">${esc(x.name)}</h2><div class="sc-sub">${esc(x.set || '')}${x.number ? ` · #${esc(x.number)}` : ''}</div></div></div>
+        ${x.oracle ? `<div class="sc-sec"><div class="sc-rules">${esc(x.oracle).replace(/\n/g, '<br>')}</div></div>` : ''}
+        ${x.artist ? `<p class="small muted" style="margin-top:12px">Art by ${esc(x.artist)}</p>` : ''}` }) });
+  });
   root.querySelector('#d-add').onclick = () => openAddSheet(c, { defaults: { finish } });
   root.querySelector('#d-want').onclick = () => openWantSheet(c);
   root.querySelector('#d-deck').onclick = async () => (await import('./todeck.js')).openToDeck(c, { finish });

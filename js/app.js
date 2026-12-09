@@ -69,6 +69,20 @@ const scrollMemory = new Map();
 const stack = [];
 let lastHash = location.hash;
 
+// How deep each screen is: tabs at 0, a card or deck at 1, the deck builder at 2.
+const DEPTH = { card: 1, deck: 1, set: 1, shared: 1, friend: 1, build: 2 };
+let lastDepth = 0, lastShown = '', heroEl = null, noVT = false;
+const visibleEl = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.bottom > 0 && r.top < innerHeight; };
+// Tapping a card picture that links to its page: that picture becomes the page's big card.
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('a[href^="#/card/"]');
+  if (!a || !document.startViewTransition) return;
+  const img = a.querySelector('img');
+  if (!img || !visibleEl(img) || img.closest('#d-art')) return;
+  document.querySelector('#d-art img')?.style.setProperty('view-transition-name', 'none');
+  img.style.viewTransitionName = 'hero'; heroEl = img;
+}, true);
+
 async function route() {
   const hash = location.hash.replace(/^#\/?/, '') || 'home';
   // Supabase auth links come back as #access_token=… — let supabase-js consume them.
@@ -80,6 +94,7 @@ async function route() {
   const isBack = stack.length > 1 && stack[stack.length - 2] === location.hash;
   if (isBack) stack.pop(); else stack.push(location.hash);
   lastHash = location.hash;
+  try { localStorage.setItem('toploader:last', JSON.stringify({ h: location.hash, t: Date.now() })); } catch { /* private mode */ }
   current?.mod?.leave?.();
   detachPull();
   // Sheets belong to the screen that opened them.
@@ -92,22 +107,45 @@ async function route() {
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   const view = $('#view');
-  try {
+  // Which way the page moves: deeper screens slide in from the right, going back slides them away.
+  const depth = DEPTH[name] ?? 0;
+  const dir = isBack || depth < lastDepth ? 'back' : depth > lastDepth ? 'forward' : 'swap';
+  lastDepth = depth;
+  const prevHash = lastShown; lastShown = location.hash;
+  const paint = async () => {
     const mod = await load();
     current = { name, mod };
     view.innerHTML = '';
     view.classList.remove('enter');
     await mod.render(view, param);
     void view.offsetWidth;
-    view.classList.add('enter', 'entering');
+    view.classList.add('entering');
     clearTimeout(route.t); route.t = setTimeout(() => view.classList.remove('entering'), 1200);
+    if (!vt) { view.classList.add('enter'); view.dataset.dir = dir; }
     riseIn(view);
     view.focus({ preventScroll: true });
     const y = isBack ? scrollMemory.get(location.hash) || 0 : 0;
     window.scrollTo(0, y);
     if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+    // Coming back from a card: the card flies back into its tile.
+    if (vt && dir === 'back' && prevHash?.startsWith('#/card/')) {
+      const back = [...view.querySelectorAll('a[href^="#/card/"]')].find(x => x.getAttribute('href') === prevHash)?.querySelector('img');
+      if (back && visibleEl(back)) { back.style.viewTransitionName = 'hero'; heroEl = back; }
+    }
     document.title = (view.querySelector('h1')?.textContent?.trim() || 'Toploader') + (name === 'home' ? '' : ' · Toploader');
     if (mod.onPull) detachPull = pullToRefresh(view, () => mod.onPull());
+  };
+  const vt = !!document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches && dir !== 'swap' && !noVT;
+  noVT = false;
+  try {
+    if (vt) {
+      document.documentElement.dataset.nav = dir;
+      // A slow screen shouldn't freeze the old one: show whatever is ready after a moment.
+      const t = document.startViewTransition(() => Promise.race([paint(), new Promise(r => setTimeout(r, 320))]));
+      t.ready.catch(() => {});
+      t.finished.catch(() => {}).then(() => { if (heroEl) { heroEl.style.viewTransitionName = ''; heroEl = null; } delete document.documentElement.dataset.nav; });
+      await t.updateCallbackDone.catch(() => {});
+    } else await paint();
   } catch (e) {
     console.error(e);
     view.innerHTML = `<div class="empty err"><b>This screen didn't load</b>${esc(e.message || '')}<br><button class="btn sm" id="r-retry" style="margin-top:12px">Try again</button></div>`;
@@ -170,6 +208,7 @@ function updateSyncDot() {
   btn.title = sync.user ? `Signed in as ${sync.user.email}${sync.error ? ' — ' + sync.error : ''}` : 'Sign in to sync across devices';
 }
 
+let resumed = false;
 async function boot() {
   await init();
   for (const k of ['game', 'homeGame']) if (state.settings[k] && state.settings[k] !== 'all') state.settings[k] = 'all';
@@ -182,7 +221,18 @@ async function boot() {
   $('#friends-btn').addEventListener('click', () => { location.hash = '#/friends'; });
   updateSyncDot();
   updateBadge();
-  await route();
+  // Opened fresh while you were in the middle of building a deck (the phone closed the app to save
+  // memory, say): go straight back to it.
+  try {
+    const last = JSON.parse(localStorage.getItem('toploader:last') || 'null');
+    if ((!location.hash || location.hash === '#/home' || location.hash === '#/') && last?.h?.startsWith('#/build/') && Date.now() - last.t < 30 * 60 * 1000) {
+      history.replaceState(null, '', '#/decks');
+      stack.push('#/decks');
+      location.hash = last.h;
+      resumed = true;
+    }
+  } catch { /* fine */ }
+  if (!resumed) await route();
   import('./splash.js').then(m => m.runSplash()).catch(() => document.getElementById('splash')?.remove());
   handleAuthLinks();
   initSync().then(updateSyncDot);
