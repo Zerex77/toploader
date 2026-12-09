@@ -1441,3 +1441,9 @@ html.pt-open, html.pt-open body { overflow: hidden; }
 .check-banner ~ .scan-status { top: calc(128px + env(safe-area-inset-top, 0px)); }
 .own-warn { margin: -2px 0 12px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; background: color-mix(in srgb, var(--poke) 14%, transparent); border: 1px solid color-mix(in srgb, var(--poke) 45%, var(--line)); }
 .own-warn a { color: var(--accent); font-weight: 600; }
+
+/* Decks with this card */
+.pop-cmd { flex: none; width: 112px; display: flex; flex-direction: column; gap: 3px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pop-cmd img { width: 112px; aspect-ratio: 63 / 88; object-fit: cover; border-radius: 6px; background: var(--panel-2); box-shadow: 0 3px 10px rgba(0,0,0,.25); }
+.pop-cmd .t { font-size: 12.5px; font-weight: 600; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pop-cmd .s { font-size: 11px; color: var(--muted); }

@@ -4,6 +4,7 @@
 //   GET /news                         merged Pokémon + MTG news from RSS feeds
 //   GET /edhrec/commanders?period=    top commanders (week|month|year) from EDHREC
 //   GET /edhrec/average/:slug         EDHREC average deck for a commander
+//   GET /edhrec/card/:slug            commanders whose decks play a card most (EDHREC), and how often it's played
 //   GET /edhrec/recs/:slug            EDHREC card suggestions for a commander (by category, with play rate and synergy)
 //   GET /import?url=                  import a Moxfield or Archidekt deck link
 //   GET /pokemon/meta                 current Pokémon TCG meta decks (Limitless)
@@ -92,6 +93,7 @@ async function route(url, env, req) {
   if (p === '/edhrec/commanders') return json(await topCommanders(url.searchParams.get('period') || 'week'));
   if (p.startsWith('/edhrec/average/')) return json(await averageDeck(decodeURIComponent(p.split('/').pop())));
   if (p.startsWith('/edhrec/recs/')) return json(await commanderRecs(decodeURIComponent(p.split('/').pop())));
+  if (p.startsWith('/edhrec/card/')) return json(await cardDecks(decodeURIComponent(p.split('/').pop())));
   if (p === '/import') return json(await importDeck(url.searchParams.get('url') || ''));
   if (p === '/pokemon/meta') return json(await pokemonMeta());
   if (p === '/snapshot') return json(await snapshotPrices(env));
@@ -212,6 +214,26 @@ async function commanderRecs(slug) {
   }
   if (!out.length) throw new Error('No suggestions for this commander');
   return out.slice(0, 220);
+}
+
+// Decks that play a card: EDHREC's top (and newest) commanders for it, with how many of each
+// commander's decks run it, plus how often it's played overall.
+async function cardDecks(slug) {
+  if (!/^[a-z0-9-]+$/.test(slug)) throw new Error('Bad card');
+  const data = await edhrecJson(`cards/${slug}`);
+  const dict = data?.container?.json_dict || {};
+  const lists = dict.cardlists || [];
+  const pick = tag => (lists.find(l => l.tag === tag)?.cardviews || []).map(v => ({
+    name: v.name, slug: v.sanitized || v.slug, decks: v.num_decks || 0, of: v.potential_decks || 0,
+    pct: v.potential_decks ? Math.round((v.num_decks / v.potential_decks) * 1000) / 10 : null,
+    image: scryImg(v.name),
+  })).filter(c => c.slug);
+  const card = dict.card || {};
+  return {
+    name: card.name || null,
+    decks: card.num_decks ?? card.inclusion ?? null, of: card.potential_decks ?? null,
+    top: pick('topcommanders').slice(0, 24), newest: pick('newcommanders').slice(0, 8),
+  };
 }
 
 /* ---------------- deck imports ---------------- */

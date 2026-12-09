@@ -97,6 +97,7 @@ function draw() {
         </div>
         ${want?.target != null ? `<p class="small muted" style="margin:0">You'll get an alert at ${money(want.target)} or less.</p>` : ''}
         ${usedIn(c)}
+        <div id="d-popular"></div>
         ${c.game === 'mtg' && c.oracleId ? '<div id="d-prints"><h2>Printings &amp; variants</h2><div class="skeleton" style="height:120px"></div></div>' : ''}
 
         <h2>Price history</h2>
@@ -144,6 +145,7 @@ function draw() {
   root.querySelectorAll('[data-id]').forEach(row => row.onclick = () => openEditItem(mine.find(i => i.id === row.dataset.id)));
   drawChart();
   if (c.game === 'mtg' && c.oracleId) drawPrints(c);
+  drawPopular(c);
 }
 
 // MTG: every printing of this card — borderless, showcase, extended art, retro frames, promos.
@@ -213,4 +215,40 @@ function usedIn(c) {
   return `<h2>In your decks <small>${use.length}</small></h2>
     <div class="list">${use.map(x => `<a class="li" href="#/deck/${encodeURIComponent(x.id)}"><div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${x.qty} cop${x.qty === 1 ? 'y' : 'ies'}</div></div><span class="v">›</span></a>`).join('')}</div>
     <p class="small ${owned < need ? 'warn-text' : 'muted'}" style="margin-top:6px">${owned >= need ? `You own ${owned}, enough for every deck.` : owned ? `You own ${owned} but your decks use ${need}. Move it between decks or pick up ${need - owned} more.` : `You don't own this card yet. Your decks use ${need}.`}</p>`;
+}
+
+// Decks built with this card: EDHREC's most popular commanders that run it (tap for their average
+// deck, with cost to build from your collection), and decks shared on Toploader that include it.
+async function drawPopular(c) {
+  const box = root.querySelector('#d-popular');
+  if (!box) return;
+  const [{ getCardDecks, workerEnabled }, { edhrecSlug }, comm] = await Promise.all([
+    import('../api/feeds.js'), import('../api/mtg.js'), import('../community.js'),
+  ]);
+  const wantEdh = c.game === 'mtg' && workerEnabled() && !/\bBasic Land\b/.test(c.type || '');
+  if (wantEdh) box.innerHTML = '<h2>Decks with this card</h2><div class="skeleton" style="height:150px"></div>';
+  const [edh, shared] = await Promise.all([
+    wantEdh ? getCardDecks(edhrecSlug(c.name)).catch(() => null) : null,
+    comm.communityReady().then(ok => (ok ? comm.communityWithCard(c.game, c.name) : [])).catch(() => []),
+  ]);
+  if (!box.isConnected) return;
+  const top = edh?.top?.length ? edh.top : edh?.newest || [];
+  if (!top.length && !shared?.length) { box.innerHTML = ''; return; }
+  const pct = edh?.decks && edh?.of ? Math.round((edh.decks / edh.of) * 1000) / 10 : null;
+  box.innerHTML = `<h2>Decks with this card</h2>
+    ${top.length ? `<p class="small muted" style="margin:-4px 0 10px">${pct != null ? `In <b>${pct}%</b> of Commander decks that could play it (${edh.decks.toLocaleString()} decks on EDHREC). ` : ''}Most popular commanders running it. Tap one for its average deck and what it'd cost you to build.</p>
+    <div class="hrow pop-row">${top.slice(0, 16).map(t => `<button type="button" class="pop-cmd" data-slug="${esc(t.slug)}" data-name="${esc(t.name)}" data-img="${esc(t.image)}">
+      <img src="${esc(t.image)}" alt="" loading="lazy">
+      <span class="t">${esc(t.name)}</span>
+      <span class="s">${t.pct != null ? `In ${t.pct}% of its decks` : ''}${t.decks ? ` · ${t.decks.toLocaleString()}` : ''}</span></button>`).join('')}</div>` : ''}
+    ${shared?.length ? `<h3 class="dc-h" style="margin-top:14px">Shared on Toploader</h3><div class="list">${shared.map(d => `<button class="li pop-comm" data-cid="${esc(d.id)}" style="width:100%;text-align:left;background:none;border-left:0;border-right:0;border-top:0;color:inherit;font:inherit">
+      ${d.image ? `<img class="thumb" src="${esc(d.image)}" alt="" loading="lazy">` : '<span class="thumb ph-thumb"></span>'}
+      <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">@${esc(d.handle)}${d.commander ? ` · ${esc(d.commander)}` : ''} · ♥ ${d.likes}</div></div><span class="v">›</span></button>`).join('')}</div>` : ''}`;
+  box.addEventListener('click', async e => {
+    const b = e.target.closest('.pop-cmd'), cm = e.target.closest('.pop-comm');
+    if (!b && !cm) return;
+    const decks = await import('./decks.js');
+    if (b) decks.openAverageDeck(b.dataset.slug, b.dataset.name, b.dataset.img);
+    else decks.openCommunityDeck(cm.dataset.cid);
+  });
 }

@@ -155,3 +155,21 @@ revoke all on function public.toploader_delete_comment(uuid) from public, anon;
 grant execute on function public.toploader_publish_deck(text, jsonb), public.toploader_unpublish_deck(text),
   public.toploader_community_decks(text, text, text, int, int), public.toploader_community_deck(uuid),
   public.toploader_like_deck(uuid), public.toploader_comment_deck(uuid, text), public.toploader_delete_comment(uuid) to authenticated;
+
+-- Community decks that run a given card (main deck or commander), most liked first.
+create or replace function public.toploader_community_decks_with(p_game text, p_card text, p_limit int default 12)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(x), '[]'::jsonb) from (
+    select jsonb_build_object('id', d.id, 'name', d.name, 'commander', d.commander, 'image', d.image, 'game', d.game,
+      'cards', d.card_count, 'likes', d.likes, 'comments', d.comments, 'at', d.updated_at,
+      'handle', p.handle, 'who', coalesce(nullif(p.name, ''), p.handle), 'mine', d.user_id = (select auth.uid())) x
+    from public.toploader_public_decks d join public.toploader_profiles p on p.user_id = d.user_id
+    where (select auth.uid()) is not null and d.game = p_game and length(coalesce(p_card, '')) between 1 and 200
+      and exists (select 1 from jsonb_array_elements(d.cards) c
+                  where lower(c->>'name') = lower(p_card) and coalesce(c->>'board', 'main') in ('main', 'commander'))
+    order by d.likes desc, d.updated_at desc
+    limit greatest(1, least(p_limit, 30))
+  ) s;
+$$;
+revoke execute on function public.toploader_community_decks_with(text, text, int) from public, anon;
+grant execute on function public.toploader_community_decks_with(text, text, int) to authenticated;

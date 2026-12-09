@@ -8,6 +8,7 @@ export async function communityReady() {
   return !!myProfile();
 }
 export const listCommunity = (game, sort = 'new', q = '', offset = 0) => rpc('toploader_community_decks', { p_game: game, p_sort: sort, p_q: q, p_limit: 30, p_offset: offset });
+export const communityWithCard = (game, name) => rpc('toploader_community_decks_with', { p_game: game, p_card: name, p_limit: 12 });
 export const getCommunityDeck = id => rpc('toploader_community_deck', { p_id: id });
 export const likeDeck = id => rpc('toploader_like_deck', { p_id: id });
 export const commentDeck = (id, body) => rpc('toploader_comment_deck', { p_id: id, p_body: body });
