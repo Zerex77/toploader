@@ -4,6 +4,7 @@ import { wants, wantPrice, card as cached, isOwned, removeWant, priceAlerts, res
 import { fetchMissingWants } from '../api/cards.js';
 import { tcgplayerMassEntry } from '../decklist.js';
 import { openWantSheet } from './want.js';
+import { ownedIndex, deckUsage, norm } from '../decklist.js';
 import { binderNav } from './binder-nav.js';
 
 let root, game = 'all';
@@ -16,9 +17,10 @@ export function render(el) {
 export function refresh() { if (root?.isConnected) draw(); }
 
 function draw() {
+  for (const k of Object.keys(ownIdx)) delete ownIdx[k];
   const all = wants();
   const list = all.filter(w => game === 'all' || w.game === game)
-    .map(w => ({ w, price: wantPrice(w), owned: isOwned(w.key) }))
+    .map(w => ({ w, price: wantPrice(w), owned: isOwned(w.key), anyOwned: owns(w) }))
     .sort((a, b) => (b.price != null && b.w.target != null && b.price <= b.w.target) - (a.price != null && a.w.target != null && a.price <= a.w.target) || (b.price ?? 0) - (a.price ?? 0));
   const total = list.reduce((s, x) => s + (x.price ?? 0), 0);
   const hits = priceAlerts().length;
@@ -48,11 +50,20 @@ function draw() {
   });
 }
 
-function row({ w, price, owned }) {
+// Copies you own of this card in any printing (so you don't buy one you already have).
+const ownIdx = {};
+function owns(w) {
+  const idx = ownIdx[w.game] ||= ownedIndex(w.game);
+  return idx.get(norm(w.name)) || 0;
+}
+
+function row({ w, price, owned, anyOwned }) {
   const hit = price != null && w.target != null && price <= w.target;
+  const inDecks = !owned && anyOwned ? (deckUsage(w.game).get(norm(w.name)) || []) : [];
   return `<a class="li" href="#/card/${encodeURIComponent(w.key)}">
     <img class="thumb" loading="lazy" src="${esc(w.image || cached(w.key)?.image || '')}" alt="">
     <div class="grow"><div class="t">${esc(w.name)}${owned ? ' <span class="chip" style="padding:1px 5px">owned</span>' : ''}</div>
+      ${!owned && anyOwned ? `<div class="s warn-text">You already own ${anyOwned} (another printing)${inDecks.length ? ` · in ${esc(inDecks.map(x => x.name).join(', '))}` : ''}</div>` : ''}
       <div class="s">${esc(w.set || '')}${w.number ? ' · #' + esc(w.number) : ''}${w.target != null ? ` · target ${money(w.target)}` : ''}</div></div>
     <div class="v" style="${hit ? 'color:var(--up)' : ''}">${price != null ? money(price) : '<span class="muted">…</span>'}${hit ? '<small>at target</small>' : ''}</div>
     <button class="btn sm" data-edit="${esc(w.key)}" aria-label="Edit">⋯</button></a>`;

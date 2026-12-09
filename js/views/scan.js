@@ -15,6 +15,9 @@ import { loadSet, setDirectory, itemSetId } from '../sets.js';
 import { finishLabel } from '../api/cards.js';
 import { loadPokemonNames } from '../api/pokemon.js';
 import { loadIndex, indexReady, recognizeByPicture } from '../cardindex.js';
+import { getRecord } from '../store.js';
+import { norm, isBasic } from '../decklist.js';
+import { saveDeckRecord } from '../deckops.js';
 
 let root, stream = null, game, busy = false;
 let timer = null, prevGray = null, stable = 0, lastShot = null, lastShotAt = 0, needChange = false, missStreak = 0;
@@ -22,12 +25,20 @@ let absentTicks = 0, lastDet = null, steadyFrames = 0, noCardSteady = 0, lastCap
 let lockEntry = null, flashUntil = 0;
 
 const autoOn = () => state.settings.autoScan !== false;
-const bulk = () => (state.settings.scanMode || (state.settings.rapid ? 'bulk' : 'single')) === 'bulk';
-const session = () => (state.scanSession ||= { items: [], lock: null, finishMode: null, recent: [] });
+// Deck check (#/scan/check/<deck id>): scan a real deck to compare it with the saved one. Uses pile
+// mode with its own tray, so it never mixes with cards being added to the collection.
+let checkId = null;
+const bulk = () => !!checkId || (state.settings.scanMode || (state.settings.rapid ? 'bulk' : 'single')) === 'bulk';
+const session = () => checkId
+  ? (state.checkSession?.deckId === checkId ? state.checkSession : (state.checkSession = { deckId: checkId, items: [], lock: null, finishMode: null, recent: [] }))
+  : (state.scanSession ||= { items: [], lock: null, finishMode: null, recent: [] });
 
-export async function render(el) {
+export async function render(el, param = '') {
   root = el;
-  game = activeGame();
+  checkId = param.startsWith('check/') ? param.slice(6) : null;
+  const checkDeck = checkId ? getRecord(checkId)?.data : null;
+  if (checkId && !checkDeck) checkId = null;
+  game = checkDeck?.game || activeGame();
   loadIndex(game).catch(() => {});
   document.body.classList.add('scanning');
   root.innerHTML = `
@@ -48,13 +59,14 @@ export async function render(el) {
           <button class="icon-btn" id="sc-help" aria-label="How scanning works" title="How scanning works"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.5"/></svg></button>
         </div>
       </div>
+      ${checkDeck ? `<div class="check-banner glass"><div class="grow"><b>Checking ${esc(checkDeck.name)}</b><small>Scan every card in the real deck. Basic lands are optional.</small></div><a class="btn sm" href="#/deck/${encodeURIComponent(checkId)}">Cancel</a></div>` : ''}
       <div class="scan-status glass" id="sc-hint" role="status">Starting camera…</div>
       <div class="scan-dock" id="sc-dock">
         <div id="sc-out"></div>
         <div id="sc-tray"></div>
         <div class="shutter-row"><button class="shutter" id="sc-shoot" aria-label="Scan card now" disabled></button></div>
         <div class="scan-opts glass">
-          <div class="seg" id="sc-mode" role="radiogroup" aria-label="Scan mode"><button data-m="single" role="radio">One card</button><button data-m="bulk" role="radio">Pile</button></div>
+          <div class="seg" id="sc-mode" role="radiogroup" aria-label="Scan mode" ${checkDeck ? 'hidden' : ''}><button data-m="single" role="radio">One card</button><button data-m="bulk" role="radio">Pile</button></div>
           <button id="sc-lock" type="button" title="Scanning cards from one set? Lock it for faster, more accurate reads"></button>
           <button id="sc-search" type="button">Search</button>
         </div>
@@ -440,19 +452,20 @@ function drawTray() {
       <div><b class="mono">${n}</b> <span class="muted">card${n === 1 ? '' : 's'}</span> · <span class="mono">${money(value)}</span>${flagged ? ` · <span class="flag">${flagged} to check</span>` : ''}</div>
       <span class="spacer"></span>
       <button class="chip ${fm ? 'on' : ''}" id="tr-fin" data-f="${finishBtn[0]}">${finishBtn[1]}</button>
-      ${n ? `<button class="btn sm primary" id="tr-done">Review &amp; add</button>` : ''}
+      ${n ? (checkId ? `<button class="btn sm primary" id="tr-compare">Compare with deck</button>` : `<button class="btn sm primary" id="tr-done">Review &amp; add</button>`) : ''}
     </div>
     ${s.suggest ? `<button class="chip suggest" id="tr-suggest">Lock to ${esc(s.suggest.name)}? Faster for this pile</button>` : ''}
     ${n ? `<div class="tray-strip">${s.items.slice(0, 40).map(i => `<button class="tr-item ${i.conf ? '' : 'warn'}" data-i="${i.id}">
       ${i.card ? `<img src="${esc(i.card.image || '')}" alt="">` : `<img src="${i.shot}" alt="">`}
       ${i.qty > 1 ? `<span class="q">×${i.qty}</span>` : ''}${i.conf ? '' : '<span class="w">?</span>'}</button>`).join('')}</div>`
-      : '<div class="small muted" style="padding:2px 2px 4px">Scanned cards collect here. Tap one to fix it; nothing is added until you review.</div>'}
+      : `<div class="small muted" style="padding:2px 2px 4px">${checkId ? 'Scanned cards collect here. When the whole deck is scanned, tap Compare with deck.' : 'Scanned cards collect here. Tap one to fix it; nothing is added until you review.'}</div>`}
   </div>`;
 }
 
 function onTrayClick(e) {
   const s = session();
   if (e.target.closest('#tr-done')) return review();
+  if (e.target.closest('#tr-compare')) return compareWithDeck();
   if (e.target.closest('#tr-fin')) {
     s.finishMode = s.finishMode ? null : e.target.closest('#tr-fin').dataset.f;
     save(); drawTray();
@@ -587,6 +600,55 @@ function review() {
     m.close();
     if (await confirmBox(`Clear ${items.length} scanned card${items.length === 1 ? '' : 's'} without adding them?`, 'Clear')) { s.items = []; save(); drawTray(); }
   };
+}
+
+// Deck check: compare the scanned cards with the saved deck and update it to match.
+async function compareWithDeck() {
+  const rec = getRecord(checkId);
+  if (!rec) return;
+  const d = rec.data, s = session();
+  const ok = s.items.filter(i => i.card);
+  const scanned = [];
+  for (const i of ok) {
+    const ex = scanned.find(x => norm(x.name) === norm(i.card.name));
+    if (ex) ex.qty += i.qty; else scanned.push({ name: i.card.name, qty: i.qty, card: i.card, finish: i.finish || defaultFinish(i.card) });
+  }
+  const scannedBasics = scanned.some(x => isBasic(x.name));
+  const { diffDecks, showDeckDiff } = await import('./deckdiff.js');
+  // The commander is usually in the deck box too; if it wasn't scanned, leave it alone.
+  const cmdNames = new Set(d.cards.filter(c => c.board === 'commander').map(c => norm(c.name)));
+  const scannedCmd = scanned.some(x => cmdNames.has(norm(x.name)));
+  const boards = scannedCmd ? ['main', 'commander'] : ['main'];
+  const after = scanned.filter(x => scannedCmd || !cmdNames.has(norm(x.name))).map(x => ({ name: x.name, qty: x.qty, board: cmdNames.has(norm(x.name)) ? 'commander' : 'main' }));
+  const diff = diffDecks(d.cards, after, { boards, skipBasics: !scannedBasics });
+  const unread = s.items.length - ok.length;
+  showDeckDiff(diff, {
+    title: `Check ${d.name}`,
+    note: `${ok.reduce((t, i) => t + i.qty, 0)} cards scanned${unread ? ` (${unread} couldn’t be read: fix them in the tray first, or they’re left out)` : ''}.${scannedBasics ? '' : ' Basic lands weren’t scanned, so they’re left as they are.'}`,
+    applyLabel: 'Update the deck to match',
+    onApply: () => {
+      const before = getRecord(checkId).data;
+      const want = new Map(after.map(x => [norm(x.name), x]));
+      const cards = [];
+      for (const c of before.cards) {
+        const k = norm(c.name), board = c.board || 'main';
+        if (board === 'maybe' || board === 'side' || (!boards.includes(board)) || (!scannedBasics && isBasic(c.name))) { cards.push(c); continue; }
+        const w = want.get(k);
+        if (!w) continue;                        // taken out of the real deck
+        cards.push({ ...c, qty: w.qty });
+        want.delete(k);
+      }
+      for (const x of want.values()) {
+        const sc = scanned.find(y => norm(y.name) === norm(x.name))?.card;
+        const print = sc && game === 'mtg' ? { key: sc.key, id: sc.id, setCode: sc.setCode, number: sc.number, image: sc.image, finish: defaultFinish(sc), finishLabel: finishLabel(game, defaultFinish(sc)) } : null;
+        cards.push({ qty: x.qty, name: x.name, board: x.board, ...(print ? { print } : {}) });
+      }
+      saveDeckRecord(checkId, { ...before, cards });
+      const n = state.checkSession; state.checkSession = null; save();
+      toast('Deck updated to match your real deck', { action: { label: 'Undo', run: () => { saveDeckRecord(checkId, before); state.checkSession = n; save(); } } });
+      location.hash = '#/deck/' + encodeURIComponent(checkId);
+    },
+  });
 }
 
 // First-time guide (and the ? button): how the two modes work, plus the auto-capture switch.

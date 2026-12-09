@@ -1,6 +1,6 @@
 // Offline shell cache. Bump VERSION after deploying changes so phones pick them up.
-const VERSION = 'toploader-v50';
-const SHELL = ['./', 'index.html', 'css/app.css', 'js/motion.js', 'js/boxview.js', 'js/preview.js', 'js/swipe.js', 'js/share.js', 'js/authlink.js', 'js/social.js', 'js/community.js', 'js/deckhistory.js', 'js/views/deckcard.js', 'js/views/todeck.js', 'js/views/lands.js', 'js/views/sealed.js', 'js/deckops.js', 'js/views/playtest.js', 'js/views/friends.js', 'js/views/friend.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
+const VERSION = 'toploader-v51';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/motion.js', 'js/boxview.js', 'js/preview.js', 'js/swipe.js', 'js/share.js', 'js/authlink.js', 'js/social.js', 'js/community.js', 'js/deckhistory.js', 'js/views/deckcard.js', 'js/views/todeck.js', 'js/views/lands.js', 'js/views/sealed.js', 'js/views/deckdiff.js', 'js/deckops.js', 'js/views/playtest.js', 'js/views/friends.js', 'js/views/friend.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   'js/app.js', 'js/config.js', 'js/ui.js', 'js/store.js', 'js/supa.js', 'js/scanner.js', 'js/decklist.js',
   'js/api/cards.js', 'js/api/pokemon.js', 'js/api/mtg.js', 'js/api/feeds.js',
   'js/views/home.js', 'js/views/collection.js', 'js/views/card.js', 'js/views/scan.js', 'js/views/add.js',

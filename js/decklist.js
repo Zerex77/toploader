@@ -97,6 +97,38 @@ export function coverage(deck) {
   return { lines, total, have, pct: total ? have / total : 0, missingCost, fullCost, unpriced, shared };
 }
 
+// What it takes to build this deck from your whole collection (like untapped.gg's cost to craft):
+//   ready  — copies you own that no other deck is using
+//   pull   — copies you own that are sitting in another deck (move them over)
+//   buy    — copies you don't have, at the cheapest printing's price
+// useOthers=false treats cards in other decks as unavailable.
+export function buildPlan(deck, { useOthers = true } = {}) {
+  const cv = coverage(deck);
+  const out = { ready: [], pull: [], buy: [], readyN: 0, pullN: 0, buyN: 0, buyCost: 0, unpriced: 0, total: cv.total };
+  for (const l of cv.lines) {
+    if (l.board === 'maybe' || l.board === 'side') continue;
+    if (isBasic(l.name)) { out.ready.push({ ...l, n: l.qty }); out.readyN += l.qty; continue; }
+    const usedElsewhere = l.others.reduce((t, x) => t + x.qty, 0);
+    const owned = l.owned || 0;
+    const ready = Math.min(l.qty, Math.max(0, owned - usedElsewhere));
+    const pull = useOthers ? Math.min(l.qty - ready, owned - ready) : 0;
+    const buy = l.qty - ready - pull;
+    if (ready) { out.ready.push({ ...l, n: ready }); out.readyN += ready; }
+    if (pull > 0) {
+      // Take from the decks that use it, biggest first.
+      let left = pull; const from = [];
+      for (const x of [...l.others].sort((a, b) => b.qty - a.qty)) { if (!left) break; const k = Math.min(left, x.qty); from.push({ ...x, n: k }); left -= k; }
+      out.pull.push({ ...l, n: pull, from }); out.pullN += pull;
+    }
+    if (buy > 0) {
+      const price = l.info?.price ?? l.unit ?? null;
+      out.buy.push({ ...l, n: buy, price, missing: buy }); out.buyN += buy;
+      if (price != null) out.buyCost += price * buy; else out.unpriced++;
+    }
+  }
+  return out;
+}
+
 // Price every unique card name. Returns {normName: {price, image, key, name}}.
 export async function priceDeck(deck, onProgress) {
   const names = [...new Map(deck.cards.filter(c => !isBasic(c.name)).map(c => [norm(c.name), c])).values()];

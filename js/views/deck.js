@@ -4,7 +4,7 @@ import { reduced } from '../motion.js';
 import { isPreview, getPreview, setPreview, dropPreview } from '../preview.js';
 import { $, esc, money, toast, confirmBox, timeAgo, pageHeader } from '../ui.js';
 import { getRecord, putRecord, deleteRecord, restoreRecord, addWant, batch, state, save as saveSettings } from '../store.js';
-import { coverage, priceDeck, tcgplayerMassEntry, toText, isBasic, norm, deckText } from '../decklist.js';
+import { coverage, priceDeck, tcgplayerMassEntry, toText, isBasic, norm, deckText, buildPlan } from '../decklist.js';
 import { openBuilder } from './builder.js';
 import { openHand } from './hand.js';
 import { shareDeck } from '../share.js';
@@ -15,6 +15,8 @@ import { getPokemonMeta } from '../api/feeds.js';
 import { openDeckCard, deckTags, autoTag } from './deckcard.js';
 import { withHistory, historyHtml } from '../deckhistory.js';
 import { takeBuilder, setCommander } from '../deckops.js';
+import { diffDecks, showDeckDiff } from './deckdiff.js';
+import { importDeckUrl } from '../api/feeds.js';
 import { pickFolder } from './decks.js';
 import { communityReady, publishDeck, unpublishDeck, autoRepublish, getCommunityDeck, likeDeck, commentDeck, deleteComment, renderPrimer } from '../community.js';
 
@@ -111,6 +113,7 @@ function draw() {
   const cv = coverage(d);
   box?.update(boxCards(d, cv));
   const missing = cv.lines.filter(l => l.missing > 0 && !isBasic(l.name));
+  const plan = buildPlan(d, { useOthers: state.settings.buildUseOthers !== false });
   const sortBy = state.settings.deckSort || 'cmc';
   const view = state.settings.deckView || 'list';
   const cmcOf = l => (l.info?.cmc ?? 0);
@@ -188,10 +191,10 @@ function draw() {
     ${commId(d) ? `<div class="comm-bar"><button class="btn sm${comm?.liked ? ' on-like' : ''}" id="k-like" ${comm ? '' : 'disabled'} aria-pressed="${!!comm?.liked}">${comm?.liked ? '♥' : '♡'} ${comm ? comm.likes : '…'}</button>
       <a class="btn sm ghost" href="#k-comments">💬 ${comm ? comm.comments.length : '…'}</a>${!isPreview(id) ? '<span class="chip ok">Public</span>' : ''}</div>` : ''}
 
-    <p class="deck-summary" style="margin-top:14px">${cv.have === cv.total ? `<b>You own every card</b> in this deck.` : `You own <b>${cv.have} of ${cv.total}</b> cards.${d.priced ? ` <b class="mono">${money(cv.missingCost)}</b> to finish${cv.unpriced ? ` (+${cv.unpriced} unpriced)` : ''}.` : ''}`}</p>
-    <div class="progress" style="margin-top:8px" role="progressbar" aria-valuenow="${Math.round(cv.pct * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="Cards owned"><i style="width:${(cv.pct * 100).toFixed(1)}%"></i></div>
+    <p class="deck-summary" style="margin-top:14px">${cv.have === cv.total ? `<b>You own every card</b> in this deck.` : `You own <b>${cv.have} of ${cv.total}</b> cards.`}</p>
     <p class="small muted" style="margin:6px 0 0">${d.priced ? `Whole deck is worth about ${money(cv.fullCost, { cents: false })}.` : pricing ? 'Getting prices…' : ''}</p>
     </div></div>
+    ${buildCard(plan, d)}
     ${d.priced && !pricing ? powerCard(analysis(d)) : ''}
     ${d.priced && !pricing && d.game === 'mtg' ? curveStrip(analysis(d)) : ''}
 
@@ -231,7 +234,7 @@ function draw() {
       ${comm ? (comm.comments.length ? comm.comments.map(c => `<div class="cmt"><div class="cmt-h"><b>${esc(c.who)}</b> <span class="muted small">@${esc(c.handle || '')} · ${esc(timeAgo(c.at))}</span>${c.canDelete ? `<button class="x" data-delc="${esc(c.id)}" aria-label="Delete comment">✕</button>` : ''}</div><div class="cmt-b">${esc(c.body)}</div></div>`).join('') : '<p class="small muted">No comments yet.</p>') : '<div class="skeleton" style="height:48px"></div>'}
       <form class="cmt-form" id="k-cform"><textarea class="input" id="k-ctext" maxlength="1000" rows="2" placeholder="Add a comment" aria-label="Add a comment"></textarea><button class="btn primary sm">Post</button></form>
     </section>` : ''}
-    ${missing.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(missing, d.game))}">Buy ${missCount} missing${d.priced ? ' · ' + money(cv.missingCost) : ''} on TCGplayer ↗</a></div>` : ''}`;
+    ${plan.buy.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(plan.buy, d.game))}">Buy the ${plan.buyN} you need${d.priced ? ' · ' + money(plan.buyCost) : ''} on TCGplayer ↗</a></div>` : ''}`;
 
   root.querySelector('#k-power')?.addEventListener('click', () => openPower(d, analysis(d)));
   root.querySelector('#k-showcase').addEventListener('click', e => openBox(d, coverage(deck()), e.currentTarget));
@@ -256,6 +259,7 @@ function draw() {
     openDeckCard({ deck, save, name: row.dataset.line, board: row.dataset.board });
   }));
   root.querySelector('#k-add').onclick = () => openBuilder({ deck, save });
+  root.querySelector('#k-build')?.addEventListener('click', () => openBuildPlan());
   root.querySelector('#k-lands')?.addEventListener('click', async () => (await import('./lands.js')).openLands({ deck, save }));
   root.querySelector('#k-pickcmd')?.addEventListener('click', () => pickCommanderFromDeck());
   root.querySelector('#k-hand')?.addEventListener('click', () => openHand(deck()));
@@ -316,6 +320,8 @@ function deckMenu(d, missing) {
       <button data-a="duplicate">${ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/><path d="M14 11v6M11 14h6"/>')}Duplicate deck</button>
       <button data-a="folder">${ic('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>')}${d.folder ? `Folder: ${esc(d.folder)}` : 'Put in a folder'}</button>
       <button data-a="pin">${ic('<path d="M12 17v4M8 3h8l-1 6 3 3v2H6v-2l3-3z"/>')}${d.pinned ? 'Unpin from the top' : 'Pin to the top'}</button>
+      ${d.game === 'mtg' && !isPreview(id) ? `<button data-a="sync">${ic('<path d="M20 11a8 8 0 0 0-14.9-3M4 13a8 8 0 0 0 14.9 3"/><path d="M4 4v4h4M20 20v-4h-4"/>')}${d.source?.url ? `Update from ${d.source?.url ? (/archidekt/.test(d.source.url) ? 'Archidekt' : 'Moxfield') : 'Moxfield'}` : 'Link a Moxfield deck'}</button>` : ''}
+      ${!isPreview(id) ? `<button data-a="check">${ic('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 12l2 2 4-4"/>')}Check against my real deck (scan)</button>` : ''}
       <button data-a="rename">${ic('<path d="M4 20h4L19 9l-4-4L4 16z"/>')}Rename deck</button>
       <button data-a="edit">${ic('<path d="M4 7h16M4 12h16M4 17h10"/>')}Remove cards from the list</button>
       ${missing.length ? `<button data-a="copy-missing">${ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>')}Copy missing cards</button>` : ''}
@@ -334,6 +340,8 @@ function deckMenu(d, missing) {
     m.close();
     const a = b.dataset.a;
     if (a === 'rename') renameDeck(d);
+    if (a === 'sync') syncFromLink();
+    if (a === 'check') { location.hash = '#/scan?check=' + encodeURIComponent(id); }
     if (a === 'hand') openHand(deck());
     if (a === 'want') wantMissing(d, missing);
     if (a === 'duplicate') duplicateDeck();
@@ -354,6 +362,49 @@ function deckMenu(d, missing) {
       toast(`Deleted ${d.name}`, { action: { label: 'Undo', run: () => { restoreRecord(id); location.hash = '#/deck/' + encodeURIComponent(id); } } });
     }
   });
+}
+
+// Pull the latest list from the deck's Moxfield/Archidekt link and show what changed.
+async function syncFromLink() {
+  const d = deck();
+  let url = d.source?.url;
+  if (!url) {
+    const m = modal(`<h3>Link a Moxfield deck <button class="btn sm" data-close>Cancel</button></h3>
+      <p class="small muted" style="margin-top:0">Paste the deck's Moxfield or Archidekt link. After this, <b>Update from Moxfield</b> pulls in your changes any time. The deck must be Public or Unlisted.</p>
+      <form id="lk-f"><input class="input" id="lk-url" placeholder="https://www.moxfield.com/decks/…" autocomplete="off"><button class="btn primary block" style="margin-top:10px">Check for changes</button></form>`);
+    m.el.querySelector('#lk-f').addEventListener('submit', e => {
+      e.preventDefault();
+      const v = m.el.querySelector('#lk-url').value.trim();
+      if (!/moxfield\.com\/decks\/|archidekt\.com\/(api\/)?decks\//.test(v)) return toast('That doesn’t look like a Moxfield or Archidekt deck link');
+      m.close(); runSync(v);
+    });
+    return;
+  }
+  runSync(url);
+}
+
+async function runSync(url) {
+  const site = /archidekt/.test(url) ? 'Archidekt' : 'Moxfield';
+  toast(`Checking ${site}…`);
+  let imp;
+  try { imp = await importDeckUrl(url); } catch (e) { return toast(e.message); }
+  const d = deck();
+  const diff = diffDecks(d.cards, imp.cards, { boards: ['main', 'commander'] });
+  showDeckDiff(diff, {
+    title: `Update from ${site}`,
+    note: `Compared with “${esc(imp.name || 'the deck')}” on ${site}. Cards that stay keep the printing and tags you chose here.`,
+    applyLabel: `Update to match ${site}`,
+    onApply: () => {
+      const before = deck();
+      const old = new Map(before.cards.map(c => [norm(c.name) + '|' + (c.board || 'main'), c]));
+      const cards = imp.cards.map(c => { const o = old.get(norm(c.name) + '|' + c.board); return { ...c, ...(o?.print && !c.print ? { print: o.print } : {}), ...(o?.tags?.length && !c.tags?.length ? { tags: o.tags } : {}) }; });
+      save({ ...before, cards, commander: imp.commander || before.commander, source: { type: 'url', url } });
+      toast(`Updated from ${site}`, { action: { label: 'Undo', run: () => save(before) } });
+      if (deck().cards.some(c => !isBasic(c.name) && !deck().priced?.[norm(c.name)])) runPricing(); else draw();
+    },
+  });
+  // Even with no changes, remember the link for next time.
+  if (!diff.added.length && !diff.removed.length && d.source?.url !== url) save({ ...d, source: { type: 'url', url } });
 }
 
 function wantMissing(d, missing) {
@@ -466,6 +517,53 @@ function manaHtml(mc, cmc, land) {
     if (/^[WUBRG]\/[WUBRGP]$/.test(v)) { const [a, b] = v.split('/'); return `<i class="ms ms-h" style="--a:var(--m-${a.toLowerCase()});--b:var(--m-${b === 'P' ? a.toLowerCase() : b.toLowerCase()})">${b === 'P' ? 'φ' : ''}</i>`; }
     return `<i class="ms ms-n">${esc(v)}</i>`;
   }).join('');
+}
+
+// "Cost to build": what you can use from your collection, what's in other decks, what to buy.
+function buildCard(plan, d) {
+  if (!plan.total) return '';
+  const pct = n => (100 * n / plan.total).toFixed(1);
+  const done = !plan.buyN && !plan.pullN;
+  return `<button class="build-card" id="k-build" aria-label="Cost to build: see the plan">
+    <div class="bc-top"><span class="bc-k">Cost to build</span><b class="mono">${done ? 'Ready' : d.priced ? money(plan.buyCost) : '…'}</b></div>
+    <div class="bc-bar" aria-hidden="true"><i class="r" style="width:${pct(plan.readyN)}%"></i><i class="p" style="width:${pct(plan.pullN)}%"></i><i class="b" style="width:${pct(plan.buyN)}%"></i></div>
+    <div class="bc-legend"><span><i class="r"></i>${plan.readyN} ready</span>${plan.pullN ? `<span><i class="p"></i>${plan.pullN} in other decks</span>` : ''}${plan.buyN ? `<span><i class="b"></i>${plan.buyN} to buy</span>` : ''}<span class="bc-more">Plan ›</span></div>
+  </button>`;
+}
+
+function openBuildPlan() {
+  const m = modal('<div id="bp"></div>');
+  const el = m.el.querySelector('#bp');
+  const drawPlan = () => {
+    const d = deck();
+    const useOthers = state.settings.buildUseOthers !== false;
+    const plan = buildPlan(d, { useOthers });
+    const byDeck = new Map();
+    for (const l of plan.pull) for (const f of l.from) { if (!byDeck.has(f.id)) byDeck.set(f.id, { name: f.name, cards: [] }); byDeck.get(f.id).cards.push({ name: l.name, n: f.n, img: l.print?.image || l.info?.image }); }
+    const row = (name, n, img, right = '') => `<div class="li bp-row">${img ? `<img class="thumb" src="${esc(img)}" alt="" loading="lazy">` : '<span class="thumb ph-thumb"></span>'}<div class="grow"><div class="t">${n > 1 ? `<span class="mono">${n}×</span> ` : ''}${esc(name)}</div></div>${right}</div>`;
+    el.innerHTML = `<h3>Cost to build <button class="btn sm" data-close>Done</button></h3>
+      <div class="bp-sum">
+        <div><b class="mono">${plan.readyN}</b><span>ready in your collection</span></div>
+        <div><b class="mono">${plan.pullN}</b><span>in your other decks</span></div>
+        <div><b class="mono">${plan.buyN}</b><span>to buy${d.priced ? ` · ${money(plan.buyCost)}` : ''}</span></div>
+      </div>
+      <label class="switch-row"><span><b>Use cards from my other decks</b><small>Off: count cards in other decks as unavailable, so you'd buy them</small></span><input type="checkbox" id="bp-others" ${useOthers ? 'checked' : ''}><i aria-hidden="true"></i></label>
+      ${plan.pull.length ? `<h4 class="dc-h">Pull from your other decks</h4>${[...byDeck.entries()].map(([id, g]) => `<div class="bp-deck"><a href="#/deck/${encodeURIComponent(id)}" data-close>${esc(g.name)} ›</a><div class="list">${g.cards.map(c => row(c.name, c.n, c.img)).join('')}</div></div>`).join('')}` : ''}
+      ${plan.buy.length ? `<h4 class="dc-h">Buy ${plan.buyN} card${plan.buyN === 1 ? '' : 's'}${d.priced ? ` · ${money(plan.buyCost)}` : ''}${plan.unpriced ? ` <small class="muted">+${plan.unpriced} unpriced</small>` : ''}</h4>
+        <div class="list">${[...plan.buy].sort((a, b) => (b.price ?? 0) - (a.price ?? 0)).map(l => row(l.name, l.n, l.print?.image || l.info?.image, `<span class="v mono">${l.price != null ? money(l.price * l.n) : '—'}</span>`)).join('')}</div>
+        <div class="row" style="gap:8px;margin-top:10px">
+          <a class="btn primary grow" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(plan.buy, d.game))}">Buy on TCGplayer ↗</a>
+          <button class="btn grow" id="bp-want">♡ Add to wishlist</button></div>` : '<p class="small ok-text">Nothing to buy: you have every card.</p>'}
+      ${plan.ready.length ? `<details class="more" style="margin-top:12px"><summary>Ready in your collection · ${plan.readyN}</summary><div class="list">${plan.ready.map(l => row(l.name, l.n, l.print?.image || l.info?.image)).join('')}</div></details>` : ''}
+      <p class="small muted" style="margin-top:10px">Prices are the cheapest finish of each card at today's market price. Counts use every copy in your collection, any printing.</p>`;
+  };
+  el.addEventListener('change', e => { if (e.target.id === 'bp-others') { state.settings.buildUseOthers = e.target.checked; saveSettings(); drawPlan(); if (root?.isConnected) draw(); } });
+  el.addEventListener('click', e => {
+    if (!e.target.closest('#bp-want')) return;
+    const d = deck(), plan = buildPlan(d, { useOthers: state.settings.buildUseOthers !== false });
+    wantMissing(d, plan.buy.map(l => ({ ...l, missing: l.n })));
+  });
+  drawPlan();
 }
 
 const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };

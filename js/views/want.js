@@ -3,12 +3,18 @@ import { esc, money, modal, toast } from '../ui.js';
 import { addWant, removeWant, wantFor, priceFor, restoreRecord } from '../store.js';
 import { finishLabel } from '../api/cards.js';
 
+import { ownedIndex, deckUsage, norm } from '../decklist.js';
+
 export function openWantSheet(c) {
   const cur = wantFor(c.key);
   const variants = (c.variants || []).filter(v => v.market != null);
   const fin = cur?.finish || '';
   const price = f => (f ? priceFor(c, f) : Math.min(...variants.map(v => v.market)));
+  // Already have it? Say so before it goes on the list (any printing counts).
+  const ownedAny = ownedIndex(c.game).get(norm(c.name)) || 0;
+  const inDecks = ownedAny ? (deckUsage(c.game).get(norm(c.name)) || []) : [];
   const m = modal(`<h3>${cur ? 'On your wishlist' : 'Add to wishlist'} <button class="btn sm" data-close>Cancel</button></h3>
+    ${ownedAny ? `<div class="own-warn"><b>You already own ${ownedAny} ${ownedAny === 1 ? 'copy' : 'copies'}</b> of ${esc(c.name)}${inDecks.length ? `, used in ${inDecks.map(x => `<a href="#/deck/${encodeURIComponent(x.id)}" data-close>${esc(x.name)}</a>`).join(', ')}` : ' (not in any deck)'}. Still want another?</div>` : ''}
     <div class="row" style="gap:12px;align-items:center;margin-bottom:12px">
       <img src="${esc(c.image || '')}" alt="" style="width:64px;border-radius:4px">
       <div class="grow"><div style="font-weight:600">${esc(c.name)}</div><div class="small muted">${esc(c.set || '')} · #${esc(c.number || '')}</div>
