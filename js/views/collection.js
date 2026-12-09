@@ -18,6 +18,7 @@ import { deckUsage, norm } from '../decklist.js';
 import { putRecord, deleteRecord, restoreRecord, batch, cacheCard } from '../store.js';
 import { ownedCards, fillOwnedDetails } from '../deckops.js';
 import { LANGS } from './add.js';
+import { swipeRow, swipeToDelete } from '../swipe.js';
 
 let root, q = '', binder = '';
 let selecting = false;
@@ -323,11 +324,18 @@ function draw() {
     return;
   }
   if (view() === 'list') {
-    out.innerHTML = `<div class="list">${page.map(i => `<a class="li${sel.has(i.id) ? ' picked' : ''}" data-item="${esc(i.id)}" href="#/card/${encodeURIComponent(i.key)}">
+    out.innerHTML = `<div class="list">${page.map(i => swipeRow(esc(i.id), `<a class="li${sel.has(i.id) ? ' picked' : ''}" data-item="${esc(i.id)}" href="#/card/${encodeURIComponent(i.key)}">
       <img class="thumb" loading="lazy" src="${esc(i.image || '')}" alt="">
       <div class="grow"><div class="t">${esc(i.name)}${i.qty > 1 ? ` <span class="muted">×${i.qty}</span>` : ''}</div>
         <div class="s">${esc(i.set || '')} · #${esc(i.number || '')} · ${esc(finishLabel(i.game, i.finish))}${i.grade ? ' · ' + esc(i.grade) : ''}${i.lang ? ' · ' + esc(i.lang.toUpperCase()) : ''}${i.signed ? ' · Signed' : ''}${i.altered ? ' · Altered' : ''}${i.binder ? ' · ' + esc(i.binder) : ''}${i.trade ? ' · <b class="trade-tag">Trade</b>' : ''}</div></div>
-      <div class="v">${money(unitValue(i))}${i.qty > 1 ? `<small class="muted">${money(itemTotal(i))} total</small>` : ''}</div></a>`).join('')}</div>`;
+      <div class="v">${money(unitValue(i))}${i.qty > 1 ? `<small class="muted">${money(itemTotal(i))} total</small>` : ''}</div></a>`)).join('')}</div>`;
+    // Swipe a row left to remove it (Undo in the toast). The card page's Remove picks how many and why.
+    swipeToDelete(out, id => {
+      const it = items().find(x => x.id === id);
+      if (!it || selecting) return draw();
+      deleteRecord(id);
+      toast(`Removed ${it.qty > 1 ? `${it.qty}× ` : ''}${it.name}`, { action: { label: 'Undo', run: () => restoreRecord(id) } });
+    });
   } else {
     out.innerHTML = `<div class="grid d${state.settings.density || 2}">${page.map(i => tile(i, unitValue(i), sel.has(i.id))).join('')}</div>`;
   }

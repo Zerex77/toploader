@@ -1449,3 +1449,6 @@ html.pt-open, html.pt-open body { overflow: hidden; }
 .pop-cmd .s { font-size: 11px; color: var(--muted); }
 .pop-cmd.lead img { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pop-cmd.lead .t { color: var(--accent); }
+.rm-copy { width: 100%; text-align: left; background: none; border-left: 0; border-right: 0; border-top: 0; color: inherit; font: inherit; gap: 10px; }
+.rm-radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+.rm-copy.on .rm-radio { border-color: var(--accent); background: radial-gradient(var(--accent) 45%, transparent 50%); }

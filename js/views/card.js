@@ -90,6 +90,7 @@ function draw() {
 
         <div class="actions-row">
           <button class="btn primary" id="d-add">+ Add${mine.length ? ' another' : ' to collection'}</button>
+          ${mine.length ? '<button class="btn" id="d-remove">− Remove</button>' : ''}
           <button class="btn ${want ? 'on-want' : ''}" id="d-want" aria-pressed="${!!want}">${want ? '♥ Wanted' : '♡ Want'}</button>
           <button class="btn" id="d-deck">+ Deck</button>
           ${buy ? `<a class="btn" target="_blank" rel="noopener" href="${esc(buy.url)}">Buy ↗</a>` : ''}
@@ -141,6 +142,7 @@ function draw() {
     finish = b.dataset.f;
     draw();
   });
+  root.querySelector('#d-remove')?.addEventListener('click', async () => (await import('./remove.js')).openRemove(c));
   root.querySelector('.own-summary')?.addEventListener('click', e => { e.preventDefault(); root.querySelector('#d-copies')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   root.querySelectorAll('[data-id]').forEach(row => row.onclick = () => openEditItem(mine.find(i => i.id === row.dataset.id)));
   drawChart();
