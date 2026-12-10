@@ -2149,3 +2149,9 @@ h1 { font-size: 32px; line-height: 1.1; letter-spacing: -1px; }
 .notice { border: 0; border-radius: 18px; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
 .list { border-radius: 20px; }
 .hb-big { min-height: 252px; }
+/* iOS: blurred layers ignore overflow+radius clipping; clip explicitly. */
+.hb-big { clip-path: inset(0 round 22px); -webkit-mask-image: -webkit-radial-gradient(white, black); }
+.hb-hero { clip-path: inset(0 round 26px); -webkit-mask-image: -webkit-radial-gradient(white, black); }
+.dk-art, .hb-deck-art { -webkit-mask-image: -webkit-radial-gradient(white, black); }
+.hb-big-art { inset: 0; transform: scale(1.35); }
+.hb-big-card { right: 14px; top: 16px; width: 74px; transform: rotate(8deg); }
