@@ -33,8 +33,8 @@ export const BLURB = {
   5: 'cEDH. Tuned to win as fast as possible, against decks doing the same.',
 };
 
-const EXTRA_RX = /take an? extra turn|takes? an extra turn/i;
-const MLD_RX = /destroy all lands|each player sacrifices (all|\w+) lands|lands don'?t untap|nonbasic lands are mountains|exile all lands|return all lands/i;
+export const EXTRA_RX = /take an? extra turn|takes? an extra turn/i;
+export const MLD_RX = /destroy all lands|each player sacrifices (all|\w+) lands|lands don'?t untap|nonbasic lands are mountains|exile all lands|return all lands/i;
 
 const memo = new Map();
 // Everything the planner needs: bracket data (Commander Spellbook), the commander's EDHREC

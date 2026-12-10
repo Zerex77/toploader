@@ -464,7 +464,7 @@ async function drawCoach() {
         <div class="co-s">From thousands of ${esc(coachData.commander)} decks on EDHREC: what players run most, and what works best with your commander.</div></div>
     </div>
     <button class="btn block co-bracket" id="co-bracket"><span>Bracket planner</span><small>${d.targetBracket ? `Target ${d.targetBracket}` : 'Pick a bracket and get the changes to reach it'}</small></button>
-    ${n < want ? `<button class="btn primary block co-auto" id="co-auto">Auto-complete: fill the last ${want - n} card${want - n === 1 ? '' : 's'}</button><p class="small muted co-note">Cards you own go in first, then the most played ones, then basic lands to reach ${landTarget(d)} lands. You see the list before anything changes.</p>` : ''}
+    ${n < want ? `<button class="btn primary block co-auto" id="co-finish">Finish this deck: ${want - n} to go</button><p class="small muted co-note">Fills lands, ramp, card draw, removal and wipes first, with your cards before anything you'd buy. You pick, then review.</p>` : ''}
     ${c.swaps.length ? `<h4 class="co-h">Swaps <small>${c.swaps.length}</small></h4>
       <div class="co-swaps">${c.swaps.slice(0, 10).map((s, i) => `<div class="co-swap" data-i="${i}">
         <button type="button" class="co-card out" data-peek="${esc(s.out.name)}">${s.out.image ? `<img src="${esc(s.out.image)}" alt="" loading="lazy">` : `<span class="bd-ph">${esc(s.out.name)}</span>`}</button>
@@ -672,7 +672,7 @@ function drawPanel() {
         </div>`;
       }).join('')}`;
     }).join('') : emptyMsg('Your deck is empty. Tap cards above to add them.');
-    if (d.game === 'mtg') body = `<div class="bt-quick"><button class="btn sm" id="bt-lands">Basic lands</button>${canCoach(d) ? '<button class="btn sm" id="bt-coach">Get suggestions</button>' : ''}</div>` + body;
+    if (d.game === 'mtg') body = `<div class="bt-quick"><button class="btn sm" id="bt-lands">Basic lands</button>${isCmdDeck(d) && total(d) < 100 ? '<button class="btn sm primary" id="bt-finish">Finish deck</button>' : ''}${canCoach(d) ? '<button class="btn sm" id="bt-coach">Get suggestions</button>' : ''}</div>` + body;
   } else if (panelTab === 'maybe') {
     body = maybe.length ? maybe.map(l => `<div class="bt-row" data-n="${esc(l.name)}" data-b="maybe">
       ${(l.print?.image || d.priced?.[norm(l.name)]?.image) ? `<img src="${esc(l.print?.image || d.priced[norm(l.name)].image)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
@@ -833,6 +833,7 @@ export function render(el, param) {
     if (b.id === 'bd-more-all') { if (shown.length > mineShown) { mineShown += 120; return drawGrid(); } allPage++; b.disabled = true; b.textContent = 'Loading…'; return loadAll(true); }
     if (b.id === 'co-retry') { coachErr = null; return drawCoach(); }
     if (b.id === 'co-auto') return autoComplete();
+    if (b.id === 'co-finish') return import('../finisher.js').then(m => m.openFinisher({ deck, save: next => serial(() => commitSafe(next)) }));
     if (b.id === 'co-bracket') return import('../bracketplan.js').then(m => m.openBracketPlan({ deck, save: next => serial(() => commitSafe(next)), saveMeta: next => saveDeckRecord(id, next) }));
     if (b.dataset.af) { state.settings.coachAdds = b.dataset.af; saveState(); return drawCoach(); }
     if (b.dataset.peek) {
@@ -888,6 +889,7 @@ export function render(el, param) {
     if (row && e.target.closest('[data-plus]')) { const dd = deck(); return addCard({ name: row.dataset.n, info: dd.priced?.[norm(row.dataset.n)] || null }); }
     if (row && e.target.closest('[data-todeck]')) return maybeToDeck(row.dataset.n);
     if (e.target.closest('#bt-lands')) return import('./lands.js').then(m => m.openLands({ deck, save: next => serial(() => commitSafe(next)) }));
+    if (e.target.closest('#bt-finish')) { panelOpen = false; drawTray(); return import('../finisher.js').then(m => m.openFinisher({ deck, save: next => serial(() => commitSafe(next)) })); }
     if (e.target.closest('#bt-coach')) { panelOpen = false; drawTray(); return showSrc('coach'); }
     const find = e.target.closest('[data-find]');
     if (find) {

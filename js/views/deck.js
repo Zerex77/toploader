@@ -195,6 +195,7 @@ function draw() {
     <p class="deck-summary" style="margin-top:14px">${cv.have === cv.total ? `<b>You own every card</b> in this deck.` : `You own <b>${cv.have} of ${cv.total}</b> cards.`}</p>
     <p class="small muted" style="margin:6px 0 0">${d.priced ? `Whole deck is worth about ${money(cv.fullCost, { cents: false })}.` : pricing ? 'Getting prices…' : ''}</p>
     </div></div>
+    ${finishCard(d)}
     ${buildCard(plan, d)}
     ${d.priced && !pricing ? powerCard(analysis(d)) : ''}
     ${d.priced && !pricing && d.game === 'mtg' ? curveStrip(analysis(d)) : ''}
@@ -238,6 +239,7 @@ function draw() {
     ${plan.buy.length ? `<div class="sticky-cta"><a class="btn primary block" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(plan.buy, d.game))}">Buy the ${plan.buyN} you need${d.priced ? ' · ' + money(plan.buyCost) : ''} on TCGplayer ↗</a></div>` : ''}`;
 
   root.querySelector('#k-power')?.addEventListener('click', () => openPower(d, analysis(d)));
+  root.querySelector('#k-finish')?.addEventListener('click', async () => (await import('../finisher.js')).openFinisher({ deck, save }));
   root.querySelector('#k-showcase').addEventListener('click', e => openBox(d, coverage(deck()), e.currentTarget));
   root.querySelector('#k-want')?.addEventListener('click', () => wantMissing(d, missing));
   root.querySelector('#k-done')?.addEventListener('click', () => { editing = false; draw(); });
@@ -518,6 +520,17 @@ async function copy(text, msg) {
 // Mana symbols from a cost like "{2}{W}{U/B}". Lands show nothing; unknown costs show the mana value.
 
 // "Cost to build": what you can use from your collection, what's in other decks, what to buy.
+// A Commander deck short of 100: offer to finish it.
+function finishCard(d) {
+  if (isPreview(id) || d.game !== 'mtg' || !(d.format === 'commander' || d.cards.some(c => c.board === 'commander'))) return '';
+  const n = d.cards.filter(c => c.board !== 'maybe' && c.board !== 'side').reduce((t, c) => t + c.qty, 0);
+  if (n >= 100) return '';
+  return `<button class="finish-card" id="k-finish">
+    <div class="co-ring" style="--p:${n}%"><b>${n}</b></div>
+    <div class="grow"><div class="t">Finish this deck</div><div class="s">${100 - n} card${100 - n === 1 ? '' : 's'} to go. Fill the gaps with your cards and the top picks for your commander.</div></div>
+    <span class="fc-go" aria-hidden="true">›</span></button>`;
+}
+
 function buildCard(plan, d) {
   if (!plan.total) return '';
   const pct = n => (100 * n / plan.total).toFixed(1);
