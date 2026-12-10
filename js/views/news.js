@@ -10,7 +10,7 @@ let root, src = 'all';
 export function render(el) {
   root = el;
   root.innerHTML = `
-    <h1>News & releases</h1>
+    <header class="pg-head"><div><div class="pg-k">Spoilers, sets and the meta</div><h1>News</h1></div></header>
     <h2>Release calendar</h2>
     <div id="n-rel"><div class="skeleton"></div></div>
     <h2>Latest news <span class="seg" id="n-src"><button data-s="all" class="on">All</button><button data-s="pokemon">Pokémon</button><button data-s="mtg">MTG</button></span></h2>

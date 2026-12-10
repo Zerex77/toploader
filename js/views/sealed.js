@@ -23,7 +23,7 @@ function draw() {
   const count = list.reduce((t, x) => t + (x.qty || 1), 0);
   root.innerHTML = `
     ${binderNav('sealed')}
-    <div class="row"><h1>Sealed</h1><span class="spacer"></span><button class="btn primary" id="se-add">+ Add sealed</button></div>
+    <header class="pg-head"><div><div class="pg-k">Boxes, packs and bundles</div><h1>Sealed</h1></div><div class="pg-acts"><button class="pg-ic primary" id="se-add" aria-label="Add sealed product"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button></div></header>
     <p class="sub">${count ? `${count} item${count === 1 ? '' : 's'} · ${money(value)}${cost ? ` · <span class="${value >= cost ? 'up' : 'down'}">${value >= cost ? '+' : '−'}${money(Math.abs(value - cost))} vs paid</span>` : ''}` : ''}</p>
     ${list.length ? `<div class="list">${list.map(x => `<button class="li se-row" data-id="${esc(x.id)}">
         <span class="se-ico ${x.game}" aria-hidden="true">${x.game === 'pokemon' ? 'PKM' : 'MTG'}</span>

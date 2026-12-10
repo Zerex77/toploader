@@ -79,7 +79,9 @@ export function coverage(deck) {
     // Basic lands are never priced: show their art anyway.
     const base = deck.priced?.[norm(c.name)] || (deck.game === 'mtg' && isBasic(c.name) ? { name: c.name, t: 'Basic Land', price: null, image: `https://api.scryfall.com/cards/named?format=image&version=small&exact=${encodeURIComponent(c.name)}` } : null);
     // A chosen printing (MTG) shows its own art and price.
-    const info = c.print ? { ...(base || { name: c.name }), image: c.print.image || base?.image, key: c.print.key || base?.key } : base;
+    let info = c.print ? { ...(base || { name: c.name }), image: c.print.image || base?.image, key: c.print.key || base?.key } : base;
+    // No details yet (prices still loading, or a card Scryfall couldn't price): still show its art.
+    if (deck.game === 'mtg' && !info?.image) info = { ...(info || { name: c.name }), image: `https://api.scryfall.com/cards/named?format=image&version=normal&exact=${encodeURIComponent(c.name.split(' // ')[0])}` };
     const unit = c.print?.price ?? base?.price ?? null;
     // Copies your other decks also use. "short" = you own it, but not enough copies for every deck that runs it.
     const others = isBasic(c.name) ? [] : (use.get(norm(c.name)) || []).filter(x => x.id !== deck.id);

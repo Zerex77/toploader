@@ -5,6 +5,7 @@ import { on, initSync, sync, state, init, save } from './store.js';
 import { needsRefresh, refreshPrices } from './api/cards.js';
 import { onAuthChange, supaEnabled } from './supa.js';
 import { startSync } from './store.js';
+import { startImageFix } from './imgfix.js';
 import { checkRequests, updateBadge, loadMe } from './social.js';
 import { openAccount } from './views/account.js';
 import { NATIVE, activeGame, setActiveGame, gameName } from './config.js';
@@ -214,6 +215,7 @@ function updateSyncDot() {
 
 let resumed = false;
 async function boot() {
+  startImageFix();
   await init();
   // The title screen starts as soon as your collection is loaded; the first screen renders underneath.
   import('./splash.js').then(m => m.runSplash()).catch(() => document.getElementById('splash')?.remove());

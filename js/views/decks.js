@@ -3,7 +3,7 @@ import { gameOn, activeGame } from '../config.js';
 import { analyzeMtg, deckHash } from '../power.js';
 import { esc, money, modal, toast, errorState, searchIcon, debounce } from '../ui.js';
 import { searchCommanders, edhrecSlug } from '../api/mtg.js';
-import { decks, putRecord, deleteRecord, restoreRecord, cacheCard, getRecord, state, save as saveState } from '../store.js';
+import { decks, putRecord, deleteRecord, restoreRecord, cacheCard, getRecord, state, save as saveState, showPrices } from '../store.js';
 import { ownedCards, fillOwnedDetails, infoFor, printFromItem, queueBuilder } from '../deckops.js';
 import { norm } from '../decklist.js';
 import { swipeRow, swipeToDelete } from '../swipe.js';
@@ -18,15 +18,16 @@ let root, period = 'week', csort = 'new';
 export function render(el) {
   root = el;
   root.innerHTML = `
-    <div class="row"><h1>Decks</h1><span class="spacer"></span><button class="btn primary" id="d-new">+ New deck</button></div>
-    <div class="search" style="margin-top:12px">${searchIcon}<input class="input" type="search" id="d-q" placeholder="${gameOn('pokemon') ? 'Find a deck: search the Pokémon meta' : 'Find a deck: search any commander'}" aria-label="Find a deck to add" enterkeyhint="search" autocomplete="off"></div>
+    <header class="pg-head"><div><div class="pg-k" id="d-kick">${gameOn('pokemon') ? 'Pokémon' : 'Magic'}</div><h1>Decks</h1></div>
+      <div class="pg-acts"><button class="pg-ic primary" id="d-new" aria-label="New deck"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button></div></header>
+    <div class="search">${searchIcon}<input class="input" type="search" id="d-q" placeholder="${gameOn('pokemon') ? 'Find a deck: search the Pokémon meta' : 'Find a deck: search any commander'}" aria-label="Find a deck to add" enterkeyhint="search" autocomplete="off"></div>
     <div id="d-results" aria-live="polite"></div>
     <div id="d-mine"></div>
-    <h2>Community <span class="seg" id="d-csort"><button data-s="new" class="${csort === 'new' ? 'on' : ''}">New</button><button data-s="top" class="${csort === 'top' ? 'on' : ''}">Top</button></span></h2>
+    <h2 class="hb-h">Community <span class="seg sm" id="d-csort"><button data-s="new" class="${csort === 'new' ? 'on' : ''}">New</button><button data-s="top" class="${csort === 'top' ? 'on' : ''}">Top</button></span></h2>
     <div id="d-comm"></div>
-    ${gameOn('mtg') ? `<h2>Popular Commander decks <span class="seg" id="d-period"><button data-p="week" class="on">Week</button><button data-p="month">Month</button><button data-p="year">Year</button></span></h2>
+    ${gameOn('mtg') ? `<h2 class="hb-h">Popular commanders <span class="seg sm" id="d-period"><button data-p="week" class="on">Week</button><button data-p="month">Month</button><button data-p="year">Year</button></span></h2>
     <div id="d-hot"></div>` : ''}
-    ${gameOn('pokemon') ? '<h2>Pokémon meta decks</h2><div id="d-pmeta"></div>' : ''}`;
+    ${gameOn('pokemon') ? '<h2 class="hb-h">Meta decks</h2><div id="d-pmeta"></div>' : ''}`;
   root.querySelector('#d-new').onclick = openNewDeck;
   root.querySelector('#d-period')?.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -121,11 +122,18 @@ export function refresh() { if (root?.isConnected) drawMine(); }
 
 let folderFilter = '';
 const DECK_SORTS = [['recent', 'Recently edited'], ['name', 'Name'], ['complete', 'Most complete'], ['value', 'Value']];
+// A deck's picture: its own, else its commander's, else its first card's.
+function deckArt(d) {
+  if (d.image) return d.image;
+  const c = d.cards.find(x => x.board === 'commander') || d.cards.find(x => x.board !== 'maybe');
+  if (!c) return null;
+  return c.print?.image || d.priced?.[norm(c.name)]?.image || (d.game === 'mtg' ? `https://api.scryfall.com/cards/named?format=image&version=normal&exact=${encodeURIComponent(c.name.split(' // ')[0])}` : null);
+}
 function drawMine() {
   const all = decks().filter(d => gameOn(d.game) || !['mtg', 'pokemon'].includes(d.game));
   const box = root.querySelector('#d-mine');
   if (!all.length) {
-    box.innerHTML = '<div class="empty"><b>No decks yet</b>Tap + New deck to build one from cards you own, paste a list, import a Moxfield or Archidekt link, or start from a popular deck below.</div>';
+    box.innerHTML = '<div class="empty"><b>No decks yet</b>Tap + to build one from cards you own, paste a list, import a Moxfield or Archidekt link, or start from a popular deck below.</div>';
     return;
   }
   const sortBy = state.settings.deckListSort || 'recent';
@@ -140,22 +148,27 @@ function drawMine() {
       : sortBy === 'value' ? covs.get(b.id).fullCost - covs.get(a.id).fullCost
       : time(b).localeCompare(time(a))));
   const tools = all.length > 2 || folders.length ? `<div class="row deck-list-tools">
-      <span class="small muted">${all.length} deck${all.length === 1 ? '' : 's'}</span><span class="spacer"></span>
+      <span class="spacer"></span>
       <label class="mini-select"><span class="sr-only">Sort decks</span><select id="d-sort">${DECK_SORTS.map(([k, l]) => `<option value="${k}" ${sortBy === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     </div>
     ${folders.length ? `<div class="pills pr-chips deck-folders" id="d-folders">${[['', 'All'], ...folders.map(f => [f, f]), ['-', 'No folder']].map(([k, l]) => `<button type="button" data-f="${esc(k)}" class="${folderFilter === k ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>` : ''}` : '';
-  box.innerHTML = `${tools}<div class="list">${list.map(d => {
+  const k = root.querySelector('#d-kick');
+  if (k) k.textContent = `${all.length} deck${all.length === 1 ? '' : 's'}`;
+  box.innerHTML = `${tools}<div class="dk-grid">${list.map(d => {
     const cv = covs.get(d.id);
-    return swipeRow(esc(d.id), `<a class="li" href="#/deck/${encodeURIComponent(d.id)}">
-      ${d.image ? `<img class="thumb" src="${esc(d.image)}" alt="">` : ''}
-      <div class="grow"><div class="t">${d.pinned ? '<span class="pin" aria-label="Pinned">📌</span> ' : ''}${esc(d.name)}</div>
-        <div class="s">${d.folder && !folderFilter ? `${esc(d.folder)} · ` : ''}${d.game === 'mtg' && d.priced && d.sb?.hash === deckHash(d) ? `B${analyzeMtg(d, d.sb).bracket} · ` : d.game === 'pokemon' ? 'Pokémon · ' : 'MTG · '}${cv.have}/${cv.total} owned${d.priced ? ` · ${money(cv.missingCost)} to finish` : ''}</div>
-        <div class="progress" style="margin-top:6px"><i style="width:${(cv.pct * 100).toFixed(0)}%"></i></div></div>
-      <div class="v">${(cv.pct * 100).toFixed(0)}%</div></a>`);
+    const n = d.cards.filter(c => c.board !== 'maybe' && c.board !== 'side').reduce((t, c) => t + c.qty, 0);
+    const cmd = d.game === 'mtg' && (d.format === 'commander' || d.cards.some(c => c.board === 'commander'));
+    const status = cmd && n < 100 ? `${n}/100 cards` : cv.have === cv.total ? 'All owned' : `${cv.total - cv.have} to get`;
+    const img = deckArt(d);
+    return `<a class="dk-card" href="#/deck/${encodeURIComponent(d.id)}">
+      <span class="dk-art">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ''}${d.pinned ? '<span class="dk-pin" aria-label="Pinned">📌</span>' : ''}
+        ${d.game === 'mtg' && d.priced && d.sb?.hash === deckHash(d) ? `<span class="dk-br">B${analyzeMtg(d, d.sb).bracket}</span>` : ''}</span>
+      <span class="dk-meta"><b>${esc(d.name)}</b>
+        <small>${d.folder && !folderFilter ? `${esc(d.folder)} · ` : ''}${esc(status)}${d.priced && showPrices() && cv.missingCost > 0 ? ` · ${money(cv.missingCost)}` : ''}</small>
+        <span class="dk-bar"><i style="width:${Math.round((cmd && n < 100 ? n / 100 : cv.pct) * 100)}%"></i></span></span></a>`;
   }).join('')}</div>`;
   box.querySelector('#d-sort')?.addEventListener('change', e => { state.settings.deckListSort = e.target.value; saveState(); drawMine(); });
   box.querySelector('#d-folders')?.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { folderFilter = b.dataset.f; drawMine(); } });
-  swipeToDelete(box, removeDeck);
 }
 
 // Pick or make a folder for a deck. done('') removes it from its folder.

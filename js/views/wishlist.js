@@ -27,7 +27,7 @@ function draw() {
   const notif = typeof Notification !== 'undefined' && Notification.permission === 'default' && all.some(w => w.target != null);
   root.innerHTML = `
     ${binderNav('wishlist')}
-    <div class="row"><h1>Wishlist</h1></div>
+    <header class="pg-head"><div><div class="pg-k">Cards you\u2019re after</div><h1>Wishlist</h1></div></header>
     <p class="sub">${all.length ? `${list.length} cards · ${money(total)}${hits ? ` · <span style="color:var(--up)">${hits} at target</span>` : ''}` : ''}</p>
     ${all.length ? `<div class="seg" id="w-game" style="margin:4px 0 12px">${['all', 'pokemon', 'mtg'].map(g => `<button data-g="${g}" class="${game === g ? 'on' : ''}">${{ all: 'All', pokemon: 'Pokémon', mtg: 'MTG' }[g]}</button>`).join('')}</div>` : ''}
     ${notif ? '<button class="btn sm" id="w-notif" style="margin-bottom:10px">Turn on price-drop notifications</button>' : ''}

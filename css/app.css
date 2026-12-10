@@ -2077,3 +2077,75 @@ html[data-nav="back"]::view-transition-old(page) { animation-name: vt-out-right;
 .hb-wide .hb-l { margin: 0; grid-column: 2; }
 .hb-wide .hb-s { grid-column: 3; grid-row: 1 / span 2; font-size: 17px; }
 .hb-wide .hb-sub { grid-column: 2; grid-row: 2; }
+
+/* Card art loading / missing */
+img.img-wait { background: linear-gradient(100deg, var(--panel) 30%, var(--panel-2) 50%, var(--panel) 70%); background-size: 200% 100%; animation: shimmer 1.2s infinite linear; min-height: 20px; }
+img.img-broken { visibility: hidden; }
+.img-ph { position: absolute; inset: 0; display: grid; place-items: center; padding: 8px; text-align: center; font-size: 11px; font-weight: 600; line-height: 1.25; color: var(--text-2); border-radius: inherit;
+  background: radial-gradient(120% 90% at 30% 10%, color-mix(in srgb, var(--accent) 18%, var(--panel-2)), var(--panel)); pointer-events: none; overflow: hidden; }
+/* The big tile (Decks on Magic, Binder on Pokémon) */
+.hb-big { grid-row: span 2; overflow: hidden; isolation: isolate; color: #F4F7F8; justify-content: space-between;
+  background: radial-gradient(130% 100% at 100% 0%, color-mix(in srgb, var(--accent) 55%, #0A1418), #0A1418 75%); box-shadow: 0 18px 32px -16px rgba(0, 0, 0, .7); }
+.hb-big-art { position: absolute; inset: -30px; z-index: -2; background-size: cover; background-position: 50% 20%; filter: blur(22px) saturate(1.5) brightness(.55); }
+.hb-big::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 30%, rgba(6, 12, 14, .85)); }
+.hb-big-card { position: absolute; z-index: -1; right: -18px; top: 14px; width: 96px; aspect-ratio: 63 / 88; object-fit: cover; border-radius: 5px; transform: rotate(10deg); box-shadow: 0 12px 24px rgba(0, 0, 0, .55); opacity: .95; }
+.hb-big .hb-ic { width: 48px; height: 48px; border-radius: 16px; background: rgba(255, 255, 255, .16); color: #fff; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.hb-big .hb-ic svg { width: 26px; height: 26px; }
+.hb-big-body { display: flex; flex-direction: column; align-items: flex-start; margin-top: auto; min-width: 0; max-width: 100%; }
+.hb-big .hb-l { color: rgba(244, 247, 248, .7); margin-top: 0; }
+.hb-big .hb-s { font-size: 24px; color: #fff; }
+.hb-big .hb-sub { color: rgba(244, 247, 248, .7); white-space: normal; }
+.hb-pill { margin-top: 10px; padding: 7px 12px; border: 0; border-radius: 999px; font: 700 13px var(--f-body); color: #0A1418; background: #fff; box-shadow: 0 6px 14px -6px rgba(0, 0, 0, .6); transition: transform .3s var(--spring); }
+.hb-pill:active { transform: scale(.94); }
+.hb-grid > .hb-big + * { --tint: #4FB3C8; }
+
+/* =================== One look for every page (from Home) =================== */
+h1 { font-size: 32px; line-height: 1.1; letter-spacing: -1px; }
+#view > h2, .hb-h, #view .wrap > h2 { font-size: 19px; letter-spacing: -.3px; }
+.pg-head { display: flex; align-items: flex-end; gap: 10px; margin: 6px 2px 14px; }
+.pg-head > div:first-child { flex: 1; min-width: 0; }
+.pg-head h1 { margin: 2px 0 0; }
+.pg-k { font-size: 13px; font-weight: 600; color: var(--muted); min-height: 16px; }
+.pg-acts { display: flex; gap: 8px; }
+.pg-ic { position: relative; width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center; color: var(--text); cursor: pointer; flex: none;
+  background: var(--surface); box-shadow: var(--soft), var(--soft-hi), inset 0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent); transition: transform .35s var(--spring), background .2s; }
+.pg-ic:active { transform: scale(.9); }
+.pg-ic svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.pg-ic.primary { background: var(--accent-grad); color: var(--accent-ink); box-shadow: 0 10px 20px -10px var(--accent), inset 0 1px 0 rgba(255, 255, 255, .22); }
+.pg-ic.primary svg { stroke-width: 2.4; }
+.pg-ic.on, .pg-ic[aria-pressed="true"] { background: var(--accent-grad); color: var(--accent-ink); }
+.pg-ic .cnt { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font: 800 11px/18px var(--f-body); background: var(--accent); color: var(--accent-ink); }
+.pg-ic .cnt:empty { display: none; }
+.pg-search { display: flex; gap: 8px; align-items: center; }
+.pg-search .search { flex: 1; min-width: 0; }
+
+/* Section tabs (Cards / Sets / Wishlist / Sealed): pills, no box */
+.switcher { display: flex; gap: 6px; padding: 0; margin: 4px 0 10px; background: none; box-shadow: none; border: 0; overflow-x: auto; scrollbar-width: none; }
+.switcher::-webkit-scrollbar { display: none; }
+.switcher a { flex: none; padding: 8px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; color: var(--text-2); background: color-mix(in srgb, var(--panel) 70%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 50%, transparent); transition: transform .3s var(--spring); }
+.switcher a:active { transform: scale(.94); }
+.switcher a.on { background: var(--text); color: var(--bg); box-shadow: none; }
+.switcher .count { margin-left: 4px; }
+
+/* Decks as picture cards */
+.dk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (min-width: 720px) { .dk-grid { grid-template-columns: repeat(4, 1fr); } }
+.dk-card { display: flex; flex-direction: column; border-radius: 20px; overflow: hidden; color: var(--text); background: var(--surface); box-shadow: var(--soft), inset 0 0 0 1px color-mix(in srgb, var(--line) 55%, transparent); transition: transform .35s var(--spring); }
+.dk-card:active { transform: scale(.96); }
+.dk-art { position: relative; display: block; height: 112px; overflow: hidden; background: linear-gradient(135deg, var(--panel-2), var(--bg-2)); }
+.dk-art img { width: 100%; height: 200%; object-fit: cover; object-position: 50% 12%; }
+.dk-pin { position: absolute; left: 8px; top: 8px; font-size: 14px; }
+.dk-br { position: absolute; right: 8px; top: 8px; padding: 3px 8px; border-radius: 999px; font: 700 11px var(--f-body); color: #fff; background: rgba(10, 20, 24, .7); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.dk-meta { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px 12px; }
+.dk-meta b { font-size: 14px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dk-meta small { font-size: 12px; color: var(--muted); font-weight: 600; }
+.dk-bar { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.dk-bar i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--gold)); }
+.deck-list-tools { margin: 0 2px 10px; }
+
+/* Empty states and notices: soft cards */
+.empty { border: 0; border-radius: 22px; background: var(--surface); box-shadow: var(--soft), inset 0 0 0 1px color-mix(in srgb, var(--line) 50%, transparent); padding: 28px 20px; }
+.empty b { font-size: 17px; }
+.notice { border: 0; border-radius: 18px; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
+.list { border-radius: 20px; }
+.hb-big { min-height: 252px; }

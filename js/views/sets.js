@@ -33,7 +33,7 @@ function draw() {
   const list = rows();
   root.innerHTML = `
     ${binderNav('sets')}
-    <div class="row"><h1>Sets</h1><span class="spacer"></span><button class="btn" id="s-add">+ Track a set</button></div>
+    <header class="pg-head"><div><div class="pg-k">Sets you\u2019re completing</div><h1>Sets</h1></div><div class="pg-acts"><button class="pg-ic primary" id="s-add" aria-label="Track a set"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button></div></header>
     ${list.length ? `<div class="list">${list.map(r => `<a class="li" href="#/set/${r.game}/${encodeURIComponent(r.id)}">
       ${r.symbol ? `<img class="sym" src="${esc(r.symbol)}" alt="" loading="lazy">` : `<span class="sym fallback" aria-hidden="true">${esc(r.id.slice(0, 4).toUpperCase())}</span>`}
       <div class="grow"><div class="t">${esc(r.name)}</div>

@@ -38,42 +38,54 @@ export async function onPull() {
 }
 export function leave() { io?.disconnect(); io = null; setIo?.disconnect(); setIo = null; selecting = false; sel.clear(); document.querySelector('#c-selbar')?.remove(); }
 
+// View & sort: one sheet instead of three rows of controls.
+function openView() {
+  const st = state.settings;
+  const m = modal('<div id="vw"></div>');
+  const el = m.el.querySelector('#vw');
+  const drawV = () => {
+    el.innerHTML = `<h3>View &amp; sort <button class="btn sm" data-close>Done</button></h3>
+      <h4 class="dc-h">Show as</h4>
+      <div class="seg" id="vw-view">${viewOptions().map(([v, l]) => `<button data-v="${v}" class="${view() === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${view() === 'grid' ? `<h4 class="dc-h">Card size</h4><div class="seg" id="vw-size">${[[2, 'Large'], [3, 'Medium'], [4, 'Small']].map(([n, l]) => `<button data-n="${n}" class="${(st.density || 2) === n ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
+      <h4 class="dc-h">Sort by</h4>
+      <div class="pills pr-chips" id="vw-sort">${[['recent', 'Recently added'], ['name', 'Name'], ['set', 'Set & number'], ['value', 'Value'], ['total', 'Total value']].map(([v, l]) => `<button data-s="${v}" class="${st.sort === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <button class="btn block ghost" id="vw-csv" style="margin-top:18px">Export as CSV</button>`;
+  };
+  el.addEventListener('click', e => {
+    const v = e.target.closest('#vw-view [data-v]'); if (v) { if (gameOn('pokemon')) st.pview = v.dataset.v; else st.view = v.dataset.v; save(); drawV(); render(root); return; }
+    const n = e.target.closest('#vw-size [data-n]'); if (n) { st.density = Number(n.dataset.n); save(); drawV(); draw(); return; }
+    const so = e.target.closest('#vw-sort [data-s]'); if (so) { st.sort = so.dataset.s; save(); drawV(); draw(); return; }
+    if (e.target.closest('#vw-csv')) { m.close(); exportCsv(); }
+  });
+  drawV();
+}
+
 export function render(el) {
   root = el;
   const st = state.settings;
   root.innerHTML = `
     ${binderNav('cards')}
-    <div class="row"><h1>Collection</h1><span class="spacer"></span><button class="btn primary" id="c-add">+ Add cards</button></div>
-    <p class="sub" id="c-sum"></p>
-    <div class="search">${searchIcon}<input class="input" type="search" id="c-q" placeholder="Filter by name, set or number" value="${esc(q)}" aria-label="Filter your binder" enterkeyhint="search"></div>
-    <div class="row wrap" style="margin:10px 0">
-      <div class="seg" id="c-game">${['all', 'pokemon', 'mtg'].map(g => `<button data-g="${g}" class="${st.game === g ? 'on' : ''}">${{ all: 'All', pokemon: 'Pokémon', mtg: 'MTG' }[g]}</button>`).join('')}</div>
-      <select class="input" id="c-sort" style="width:auto">
-        ${[['recent', 'Recently added'], ['name', 'Name'], ['set', 'Set & number'], ['value', 'Value (high → low)'], ['total', 'Total value']].map(([v, l]) => `<option value="${v}" ${st.sort === v ? 'selected' : ''}>${l}</option>`).join('')}
-      </select>
-      <div class="seg" id="c-view">${viewOptions().map(([v, l]) => `<button data-v="${v}" class="${view() === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-    </div>
-    <div class="row c-tools">
-      <button class="btn sm" id="c-filter">Filters<span class="cnt" id="c-fcount"></span></button>
-      <button class="btn sm" id="c-select">Select</button>
-      <span class="spacer"></span>
-      <div class="seg sm" id="c-size" role="group" aria-label="Card size" ${view() === 'grid' ? '' : 'hidden'}>${[[2, 'L'], [3, 'M'], [4, 'S']].map(([n, l]) => `<button data-n="${n}" aria-label="${n} per row" class="${(st.density || 2) === n ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <header class="pg-head"><div><div class="pg-k" id="c-sum"></div><h1>${gameOn('pokemon') ? 'Binder' : 'Collection'}</h1></div>
+      <div class="pg-acts">
+        <button class="pg-ic" id="c-select" aria-label="Select cards" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></button>
+        <button class="pg-ic primary" id="c-add" aria-label="Add cards"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
+      </div></header>
+    <div class="pg-search">
+      <div class="search">${searchIcon}<input class="input" type="search" id="c-q" placeholder="Search your ${gameOn('pokemon') ? 'binder' : 'cards'}" value="${esc(q)}" aria-label="Filter your binder" enterkeyhint="search"></div>
+      <button class="pg-ic" id="c-filter" aria-label="Filters"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="cnt" id="c-fcount"></span></button>
+      <button class="pg-ic" id="c-viewbtn" aria-label="View and sort"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg></button>
     </div>
     <div class="chips" id="c-active"></div>
     <div class="chips" id="c-binders"></div>
-    <div id="c-out" style="margin-top:12px"></div>
-    <div class="row" style="justify-content:center;margin-top:20px"><button class="btn sm" id="c-csv">Export CSV</button></div>`;
+    <div id="c-out" style="margin-top:12px"></div>`;
 
   root.querySelector('#c-add').onclick = () => openAddMenu();
   root.querySelector('#c-q').addEventListener('input', debounce(e => { q = e.target.value; draw(); }, 150));
-  root.querySelector('#c-game').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.game = b.dataset.g; save(); render(root); };
-  root.querySelector('#c-view').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (gameOn('pokemon')) st.pview = b.dataset.v; else st.view = b.dataset.v; save(); render(root); if (view() === 'box') requestAnimationFrame(() => root.querySelector('#c-out')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); };
-  root.querySelector('#c-sort').onchange = e => { st.sort = e.target.value; save(); draw(); };
+  root.querySelector('#c-viewbtn').onclick = openView;
   root.querySelector('#c-binders').onclick = e => { const b = e.target.closest('button[data-b]'); if (!b) return; binder = binder === b.dataset.b ? '' : b.dataset.b; draw(); };
-  root.querySelector('#c-csv').onclick = exportCsv;
   root.querySelector('#c-filter').onclick = openFilters;
   root.querySelector('#c-select').onclick = () => { selecting = !selecting; sel.clear(); draw(); };
-  root.querySelector('#c-size').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; st.density = Number(b.dataset.n); save(); root.querySelectorAll('#c-size button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
   root.querySelector('#c-active').onclick = e => { const b = e.target.closest('[data-clear]'); if (!b) return; clearFilter(b.dataset.clear); draw(); };
   root.querySelector('#c-out').addEventListener('click', e => {
     if (!selecting) return;
@@ -287,10 +299,10 @@ function selAction(e) {
 function draw() {
   const list = filtered();
   const fN = activeCount(cf());
-  root.querySelector('#c-fcount').textContent = fN ? ` · ${fN}` : '';
+  root.querySelector('#c-fcount').textContent = fN ? String(fN) : '';
   root.querySelector('#c-filter').classList.toggle('on', !!fN);
   root.querySelector('#c-select').classList.toggle('on', selecting);
-  root.querySelector('#c-select').textContent = selecting ? 'Selecting' : 'Select';
+  root.querySelector('#c-select').setAttribute('aria-pressed', String(selecting));
   const chips = activeChips();
   root.querySelector('#c-active').innerHTML = chips.length ? chips.map(([k, l]) => `<button class="chip on" data-clear="${esc(k)}" aria-label="Remove filter ${esc(l)}">${esc(l)} ✕</button>`).join('') + (chips.length > 1 ? '<button class="chip" data-clear="all">Clear all</button>' : '') : '';
   root.classList.toggle('selecting', selecting);

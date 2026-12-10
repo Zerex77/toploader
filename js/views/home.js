@@ -5,7 +5,7 @@ import { gameOn, activeGame } from '../config.js';
 import { myProfile, friendsList } from '../social.js';
 import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast, modal } from '../ui.js';
 import { items, portfolio, snaps, unitValue, card, localHistory, state, save, priceAlerts, decks, showPrices, wants, getRecord } from '../store.js';
-import { coverage } from '../decklist.js';
+import { coverage, norm } from '../decklist.js';
 import { tracked, progress } from '../sets.js';
 import { workerEnabled, getNews, getHotCommanders, getPokemonMeta } from '../api/feeds.js';
 import { refreshPrices } from '../api/cards.js';
@@ -141,20 +141,19 @@ function draw() {
     ${next.length > 1 ? `<div class="hb-also">${next.slice(1, 4).map(n => `<a href="${esc(n.href)}"><span class="hb-k">${esc(n.k)}</span><b>${esc(n.title)}</b><small>${esc(n.sub)}</small></a>`).join('')}</div>` : ''}
 
     <nav class="hb-grid" aria-label="Toploader">
-      <a class="hb-tile hb-scan" href="#/scan"><span class="hb-ic">${icon('scan')}</span>
-        <span class="hb-l">Scan</span><span class="hb-sub">One card, a stack, or check a deck</span><span class="hb-go" aria-hidden="true">›</span></a>
-      ${tile('#/collection', 'collection', poke ? 'Binder' : 'Collection', count ? count.toLocaleString() : 'Empty', count ? `${sets} ${sets === 1 ? 'set' : 'sets'}` : 'Add your first cards')}
+      ${poke ? bigTile({ href: '#/collection', k: 'collection', label: 'Binder', stat: count ? `${count.toLocaleString()} ${count === 1 ? 'card' : 'cards'}` : 'Empty', sub: count ? `${sets} ${sets === 1 ? 'set' : 'sets'} · tap to browse` : 'Add your first cards', art: its.find(i => i.image)?.image?.replace('/low.webp', '/high.webp') })
+        : bigTile({ href: '#/decks', k: 'decks', label: 'Decks', stat: myDecks.length ? `${myDecks.length} ${myDecks.length === 1 ? 'deck' : 'decks'}` : 'Start one', sub: myDecks.length ? 'Build, tune and finish' : 'Build from your collection', art: myDecks.map(deckImg).find(Boolean), action: '<button class="hb-pill" id="hb-new2">+ New deck</button>' })}
       ${poke
         ? tile('#/sets', 'sets', 'Sets', tr.length ? `${tr.length} tracking` : 'Browse', best ? `Best: ${Math.round(best.pct * 100)}% done` : 'Pick a set to complete')
-        : tile('#/decks', 'decks', 'Decks', myDecks.length ? String(myDecks.length) : 'None yet', myDecks.length ? `${complete} fully owned` : 'Build or import one')}
+        : tile('#/collection', 'collection', 'Collection', count ? count.toLocaleString() : 'Empty', count ? `${sets} ${sets === 1 ? 'set' : 'sets'}` : 'Add your first cards')}
+      ${tile('#/scan', 'scan', 'Scan', 'Add cards', 'One, a stack, or a deck')}
       ${poke
         ? tile('#/decks', 'decks', 'Decks', myDecks.length ? String(myDecks.length) : 'Meta', myDecks.length ? 'Your lists' : 'Top decks right now')
         : tile('#/sets', 'sets', 'Sets', tr.length ? `${tr.length} tracking` : 'Browse', best ? `Best: ${Math.round(best.pct * 100)}% done` : 'Complete a set')}
-      ${tile('#/wishlist', 'want', 'Wishlist', ws.length ? String(ws.length) : 'None yet', alerts ? `${alerts} hit your price` : ws.length ? 'Cards you’re after' : 'Save cards you want', '', alerts ? String(alerts) : '')}
+      ${tile('#/wishlist', 'want', 'Wishlist', ws.length ? String(ws.length) : 'None yet', alerts ? `${alerts} hit your price` : ws.length ? 'Cards you\u2019re after' : 'Save cards you want', '', alerts ? String(alerts) : '')}
       ${tile('#/friends', 'friends', 'Friends', myProfile() ? '<span id="hb-fr">…</span>' : 'Invite', myProfile() ? '<span id="hb-fr-sub">Trades and shared decks</span>' : 'See their binders and trade')}
       ${tile('#/news', 'news', 'News', '<span id="hb-news">Today</span>', '<span id="hb-news-sub">Spoilers, sets and the meta</span>', 'hb-news')}
-      ${poke && !empty ? `<button class="hb-tile hb-wide" id="hb-value"><span class="hb-ic">${icon('value')}</span><span class="hb-l">Prices</span><span class="hb-s">${showPrices() ? money(portfolio().poke || 0, { cents: false }) : 'Market'}</span><span class="hb-sub">How your cards' prices moved</span></button>`
-        : ''}
+      ${poke && !empty ? `<button class="hb-tile hb-wide" id="hb-value"><span class="hb-ic">${icon('value')}</span><span class="hb-l">Prices</span><span class="hb-s">${showPrices() ? money(portfolio().poke || 0, { cents: false }) : 'Market'}</span><span class="hb-sub">How your cards' prices moved</span></button>` : ''}
     </nav>
 
     ${!poke ? `<h2 class="hb-h">Your decks <a class="small" href="#/decks">All</a></h2>
@@ -170,8 +169,25 @@ function draw() {
   const newDeck = async () => (await import('./decks.js')).openNewDeck();
   root.querySelector('#hb-build')?.addEventListener('click', newDeck);
   root.querySelector('#hb-new')?.addEventListener('click', newDeck);
+  root.querySelector('#hb-new2')?.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); newDeck(); });
   fillLive(game);
   drawPopular();
+}
+
+// A deck's picture: its own, else its commander's, else its first card's.
+const named = n => `https://api.scryfall.com/cards/named?format=image&version=normal&exact=${encodeURIComponent(n.split(' // ')[0])}`;
+const deckImg = d => d.image || (() => {
+  const c = d.cards.find(x => x.board === 'commander') || d.cards.find(x => x.board !== 'maybe');
+  if (!c) return null;
+  return c.print?.image || d.priced?.[norm(c.name)]?.image || (d.game === 'mtg' ? named(c.name) : null);
+})();
+
+// The big tile: what this side of the app is mostly about (decks for Magic, the binder for Pokémon).
+function bigTile({ href, k, label, stat, sub, art, action = '' }) {
+  return `<a class="hb-tile hb-big" href="${href}">
+    ${art ? `<span class="hb-big-art" style="background-image:url('${esc(art)}')"></span><img class="hb-big-card" src="${esc(art)}" alt="" loading="lazy">` : ''}
+    <span class="hb-ic">${icon(k)}</span>
+    <span class="hb-big-body"><span class="hb-l">${label}</span><span class="hb-s">${stat}</span><span class="hb-sub">${sub}</span>${action}</span></a>`;
 }
 
 function deckCard(d) {
@@ -180,7 +196,7 @@ function deckCard(d) {
   const cv = coverage(d);
   const status = cmd && n < 100 ? `${n}/100` : cv.total && cv.have < cv.total ? `${cv.total - cv.have} to get` : 'Ready';
   return `<a class="hb-deck" href="#/deck/${encodeURIComponent(d.id)}">
-    <span class="hb-deck-art">${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy">` : ''}</span>
+    <span class="hb-deck-art">${deckImg(d) ? `<img src="${esc(deckImg(d))}" alt="" loading="lazy">` : ''}</span>
     <span class="hb-deck-meta"><b>${esc(d.name)}</b><small class="${status === 'Ready' ? 'ok' : ''}">${status === 'Ready' ? '✓ ' : ''}${esc(status)}</small></span></a>`;
 }
 function setCard(t) {
