@@ -3,7 +3,7 @@ import { deckBox } from '../boxview.js';
 import { reduced } from '../motion.js';
 import { isPreview, getPreview, setPreview, dropPreview } from '../preview.js';
 import { $, esc, money, toast, confirmBox, timeAgo, pageHeader } from '../ui.js';
-import { getRecord, putRecord, deleteRecord, restoreRecord, addWant, batch, state, save as saveSettings } from '../store.js';
+import { getRecord, putRecord, deleteRecord, restoreRecord, addWant, batch, state, save as saveSettings, showPrices } from '../store.js';
 import { coverage, priceDeck, tcgplayerMassEntry, toText, isBasic, norm, deckText, buildPlan } from '../decklist.js';
 import { openBuilder } from './builder.js';
 import { manaHtml } from '../mana.js';
@@ -193,7 +193,7 @@ function draw() {
       <a class="btn sm ghost" href="#k-comments">💬 ${comm ? comm.comments.length : '…'}</a>${!isPreview(id) ? '<span class="chip ok">Public</span>' : ''}</div>` : ''}
 
     <p class="deck-summary" style="margin-top:14px">${cv.have === cv.total ? `<b>You own every card</b> in this deck.` : `You own <b>${cv.have} of ${cv.total}</b> cards.`}</p>
-    <p class="small muted" style="margin:6px 0 0">${d.priced ? `Whole deck is worth about ${money(cv.fullCost, { cents: false })}.` : pricing ? 'Getting prices…' : ''}</p>
+    <p class="small muted" style="margin:6px 0 0">${d.priced ? (showPrices() ? `Whole deck is worth about ${money(cv.fullCost, { cents: false })}.` : '') : pricing ? 'Getting prices…' : ''}</p>
     </div></div>
     ${finishCard(d)}
     ${buildCard(plan, d)}

@@ -16,11 +16,13 @@ function appearanceHtml() {
   const t = state.settings.theme || 'system';
   return `<h3 style="margin-top:22px">Appearance</h3>
     <div class="seg" id="a-theme" role="group" aria-label="Theme">${[['system', 'System'], ['dark', 'Dark'], ['light', 'Light']].map(([v, l]) => `<button data-t="${v}" class="${t === v ? 'on' : ''}" aria-pressed="${t === v}">${l}</button>`).join('')}</div>
+    <label class="switch-row" style="margin-top:10px"><span><b>Show prices on cards</b><small>Values on tiles, lists and your home screen. Card pages always show prices.</small></span><input type="checkbox" id="a-prices" ${state.settings.prices === true ? 'checked' : ''}><i aria-hidden="true"></i></label>
     <label class="switch-row" style="margin-top:10px"><span><b>Title screen</b><small>The greeting when Toploader opens</small></span><input type="checkbox" id="a-splash" ${splashOn() ? 'checked' : ''}><i aria-hidden="true"></i></label>`;
 }
 
 function wireAppearance(el) {
   el.querySelector('#a-splash')?.addEventListener('change', e => setSplash(e.target.checked));
+  el.querySelector('#a-prices')?.addEventListener('change', e => { state.settings.prices = e.target.checked; save(); document.body.classList.toggle('quiet-prices', !e.target.checked); });
   el.querySelector('#a-theme')?.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     state.settings.theme = b.dataset.t; save();

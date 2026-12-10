@@ -1,7 +1,7 @@
 // Collection browser: filter by game/binder/text, sort, grid or list, totals, add & export.
 import { deckBox } from '../boxview.js';
 import { esc, money, searchIcon, debounce } from '../ui.js';
-import { items, unitValue, itemTotal, state, save, card, card as cachedCard } from '../store.js';
+import { items, unitValue, itemTotal, state, save, card, card as cachedCard, showPrices } from '../store.js';
 import { openSearch, openAddMenu, binders } from './add.js';
 import { openImport } from './import.js';
 import { binderNav } from './binder-nav.js';
@@ -49,7 +49,7 @@ export function render(el) {
     <div class="row wrap" style="margin:10px 0">
       <div class="seg" id="c-game">${['all', 'pokemon', 'mtg'].map(g => `<button data-g="${g}" class="${st.game === g ? 'on' : ''}">${{ all: 'All', pokemon: 'Pokémon', mtg: 'MTG' }[g]}</button>`).join('')}</div>
       <select class="input" id="c-sort" style="width:auto">
-        ${[['value', 'Value (high → low)'], ['total', 'Total value'], ['recent', 'Recently added'], ['name', 'Name'], ['set', 'Set & number']].map(([v, l]) => `<option value="${v}" ${st.sort === v ? 'selected' : ''}>${l}</option>`).join('')}
+        ${[['recent', 'Recently added'], ['name', 'Name'], ['set', 'Set & number'], ['value', 'Value (high → low)'], ['total', 'Total value']].map(([v, l]) => `<option value="${v}" ${st.sort === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
       <div class="seg" id="c-view">${viewOptions().map(([v, l]) => `<button data-v="${v}" class="${view() === v ? 'on' : ''}">${l}</button>`).join('')}</div>
     </div>
@@ -297,7 +297,8 @@ function draw() {
   drawSelBar();
   const total = list.reduce((s, i) => s + itemTotal(i), 0);
   const count = list.reduce((s, i) => s + (i.qty || 1), 0);
-  root.querySelector('#c-sum').textContent = `${count.toLocaleString()} cards · ${money(total)}${binder ? ` in "${binder}"` : ''}`;
+  const sets = new Set(list.map(i => i.game + ':' + (i.setCode || i.set || ''))).size;
+  root.querySelector('#c-sum').textContent = `${count.toLocaleString()} cards · ${sets} ${sets === 1 ? 'set' : 'sets'}${showPrices() ? ` · ${money(total)}` : ''}${binder ? ` in "${binder}"` : ''}`;
   const bs = binders();
   root.querySelector('#c-binders').innerHTML = bs.length ? bs.map(b => `<button class="chip ${b === binder ? 'on' : ''}" data-b="${esc(b)}">${esc(b)}</button>`).join('') : '';
   const out = root.querySelector('#c-out');
@@ -319,7 +320,7 @@ function draw() {
     io?.disconnect();
     deckBox(out, list.map(i => ({
       key: i.key, name: i.name, image: card(i.key)?.imageLarge || i.image?.replace('/low.webp', '/high.webp'),
-      sub: `${esc(i.set || '')} · #${esc(i.number || '')} · <b class="mono">${money(unitValue(i))}</b>${i.qty > 1 ? ` · ×${i.qty}` : ''}`,
+      sub: `${esc(i.set || '')} · #${esc(i.number || '')}${showPrices() ? ` · <b class="mono">${money(unitValue(i))}</b>` : ''}${i.qty > 1 ? ` · ×${i.qty}` : ''}`,
     })), { label: 'Your collection', brand: 'Collection', onOpen: c => { location.hash = '#/card/' + encodeURIComponent(c.key); } });
     return;
   }
@@ -328,7 +329,7 @@ function draw() {
       <img class="thumb" loading="lazy" src="${esc(i.image || '')}" alt="">
       <div class="grow"><div class="t">${esc(i.name)}${i.qty > 1 ? ` <span class="muted">×${i.qty}</span>` : ''}</div>
         <div class="s">${esc(i.set || '')} · #${esc(i.number || '')} · ${esc(finishLabel(i.game, i.finish))}${i.grade ? ' · ' + esc(i.grade) : ''}${i.lang ? ' · ' + esc(i.lang.toUpperCase()) : ''}${i.signed ? ' · Signed' : ''}${i.altered ? ' · Altered' : ''}${i.binder ? ' · ' + esc(i.binder) : ''}${i.trade ? ' · <b class="trade-tag">Trade</b>' : ''}</div></div>
-      <div class="v">${money(unitValue(i))}${i.qty > 1 ? `<small class="muted">${money(itemTotal(i))} total</small>` : ''}</div></a>`)).join('')}</div>`;
+      ${showPrices() ? `<div class="v">${money(unitValue(i))}${i.qty > 1 ? `<small class="muted">${money(itemTotal(i))} total</small>` : ''}</div>` : ''}</a>`)).join('')}</div>`;
     // Swipe a row left to remove it (Undo in the toast). The card page's Remove picks how many and why.
     swipeToDelete(out, id => {
       const it = items().find(x => x.id === id);
@@ -533,6 +534,6 @@ function binderTile(c, mine) {
     ${c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span class="ph">${esc(c.name)}</span>`}
     <span class="num">${esc(c.number)}</span>
     ${mine ? `<span class="qty">${qty > 1 ? `×${qty}` : '✓'}</span>` : '<span class="need">Need</span>'}
-    ${mine && val ? `<span class="val">${money(val, { cents: val < 100 })}</span>` : ''}
+    ${mine && val && showPrices() ? `<span class="val">${money(val, { cents: val < 100 })}</span>` : ''}
   </a>`;
 }

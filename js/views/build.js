@@ -29,7 +29,7 @@ const stacks = new Map();
 let root, id, tray, f, grid = [], allPage = 1, allMore = false, allQuery = '', loadingAll = false;
 let coachData = null, coachErr = null, celebrated = false, unsub = null, filled = false, owned = [];
 
-const S = () => (state.settings.bld ||= { size: 3, prices: true, tap: 'add', haptics: true, sound: true, hideIn: false });
+const S = () => (state.settings.bld ||= { size: 3, prices: state.settings.prices === true, tap: 'add', haptics: true, sound: true, hideIn: false });
 const setS = (k, v) => { S()[k] = v; saveState(); };
 const deck = () => getRecord(id)?.data;
 // Undo history is kept on the phone too, so it survives closing the app.

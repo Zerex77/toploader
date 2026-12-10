@@ -31,17 +31,27 @@
 <body>
   <!-- Title screen: shown at launch, fades on its own (or tap). Filled in by js/splash.js. -->
   <div id="splash" class="splash" aria-hidden="true">
+    <canvas class="sp-fx"></canvas>
+    <div class="sp-rays"></div>
     <div class="sp-glow"></div>
     <div class="sp-center">
-      <svg class="sp-logo" viewBox="14 10 72 72">
-        <g class="sp-c sp-c1"><rect x="33" y="22" width="34" height="48" rx="4"/></g>
-        <g class="sp-c sp-c2"><rect x="33" y="22" width="34" height="48" rx="4"/></g>
-        <g class="sp-c sp-c3"><rect x="33" y="20" width="34" height="48" rx="4"/><path d="M40 29h20v6h-7v24h-6V35h-7z"/></g>
-      </svg>
-      <div class="sp-word">Toploader</div>
+      <div class="sp-stage">
+        <div class="sp-fan" id="sp-fan"></div>
+        <div class="sp-emblem">
+          <span class="sp-ring"></span><span class="sp-ring r2"></span>
+          <svg class="sp-logo" viewBox="14 10 72 72">
+            <g class="sp-c sp-c1"><rect x="33" y="22" width="34" height="48" rx="4"/></g>
+            <g class="sp-c sp-c2"><rect x="33" y="22" width="34" height="48" rx="4"/></g>
+            <g class="sp-c sp-c3"><rect x="33" y="20" width="34" height="48" rx="4"/><path d="M40 29h20v6h-7v24h-6V35h-7z"/></g>
+          </svg>
+        </div>
+      </div>
+      <div class="sp-word" id="sp-word" aria-label="Toploader">Toploader</div>
+      <div class="sp-tag">Collect · Build · Play</div>
       <div class="sp-hello" id="sp-hello"></div>
       <div class="sp-stats" id="sp-stats"></div>
     </div>
+    <div class="sp-flash"></div>
     <div class="sp-foot"><div class="sp-tip" id="sp-tip"></div><div class="sp-tap">Tap to start</div></div>
   </div>
   <header class="topbar">

@@ -1,7 +1,7 @@
 // Card detail: art, prices per finish, value history, your copies, where to buy.
 import { esc, money, pct, sparkline, gameChip, pageHeader, errorState, toast } from '../ui.js';
 import { myProfile, inShowcase, toggleShowcase } from '../social.js';
-import { card as cached, cacheCard, wantFor, items, unitValue, itemTotal, localHistory, serverHistory } from '../store.js';
+import { card as cached, cacheCard, wantFor, items, unitValue, itemTotal, localHistory, serverHistory, showPrices } from '../store.js';
 import { pokemonByIds } from '../api/pokemon.js';
 import { mtgCollection, mtgPrintings } from '../api/mtg.js';
 import { finishLabel } from '../api/cards.js';
@@ -86,7 +86,7 @@ function draw() {
           <button class="hint-i" id="d-what" aria-label="What is market price?">i</button></div>
         ${vs.length > 1 ? `<div class="pills" id="d-fins" role="radiogroup" aria-label="Finish" style="margin-top:10px">${vs.map(v => `<button type="button" role="radio" aria-checked="${v.finish === finish}" class="${v.finish === finish ? 'on' : ''}" data-f="${esc(v.finish)}">${esc(v.label || finishLabel(c.game, v.finish))}${v.market != null ? `<small>${money(v.market)}</small>` : ''}</button>`).join('')}</div>` : ''}
 
-        ${ownedQty ? `<a class="own-summary" href="#d-copies"><span class="status have"></span><span>You own <b>${ownedQty}</b> · worth <b class="mono">${money(ownedVal)}</b></span><span class="spacer"></span><span class="small muted">See copies ›</span></a>` : ''}
+        ${ownedQty ? `<a class="own-summary" href="#d-copies"><span class="status have"></span><span>You own <b>${ownedQty}</b>${showPrices() ? ` · worth <b class="mono">${money(ownedVal)}</b>` : ''}</span><span class="spacer"></span><span class="small muted">See copies ›</span></a>` : ''}
 
         <div class="actions-row">
           <button class="btn primary" id="d-add">+ Add${mine.length ? ' another' : ' to collection'}</button>

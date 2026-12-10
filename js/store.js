@@ -12,7 +12,7 @@ import { uid, today } from './ui.js';
 const KEY = 'toploader:v1';
 const listeners = new Set();
 
-const blank = () => ({ records: {}, cards: {}, hist: {}, meta: { lastPull: null, lastRefresh: null, alertsSeen: {} }, settings: { game: 'all', sort: 'value', view: 'grid' } });
+const blank = () => ({ records: {}, cards: {}, hist: {}, meta: { lastPull: null, lastRefresh: null, alertsSeen: {} }, settings: { game: 'all', sort: 'recent', view: 'grid' } });
 
 // Saved in IndexedDB (hundreds of MB available) instead of localStorage (about 5 MB),
 // so big imported collections fit. init() must finish before the app renders.
@@ -402,3 +402,7 @@ export async function serverHistory(key) {
 
 // Shared price history is written by the server's daily job only (signed-in users can't write prices).
 export async function shareTodayPrices() {}
+
+// Prices stay in the background unless you turn them up in Settings: Toploader is about the
+// collection and the game, not the portfolio.
+export const showPrices = () => state.settings.prices === true;

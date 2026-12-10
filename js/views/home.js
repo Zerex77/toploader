@@ -6,7 +6,7 @@ import { myProfile, friendFeed } from '../social.js';
 import { deckBox } from '../boxview.js';
 import { swipeRow, swipeToDelete } from '../swipe.js';
 import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast } from '../ui.js';
-import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state, save, priceAlerts, dismissAlert, decks } from '../store.js';
+import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state, save, priceAlerts, dismissAlert, decks, showPrices } from '../store.js';
 import { coverage } from '../decklist.js';
 import { tracked, progress } from '../sets.js';
 import { workerEnabled, getNews, getHotCommanders, getPokemonMeta } from '../api/feeds.js';
@@ -15,7 +15,7 @@ import { openSearch } from './add.js';
 import { searchBox, wireSearch } from './usearch.js';
 
 let lastShown = null, lastShownMode = null, booted = false;
-let root, range = 30, searching = false;
+let root, range = 30, searching = false, marketOpen = false;
 const RANGES = [[7, '7D'], [30, '30D'], [90, '90D'], [365, '1Y'], [0, 'ALL']];
 
 export function render(el) { root = el; draw(); }
@@ -123,19 +123,12 @@ function draw() {
     <section class="h-value">
       <div class="row"><div class="label">Your collection</div><span class="spacer"></span>
         <div class="seg sm" id="h-game" role="tablist" aria-label="Game">${[['all', 'All'], ['pokemon', 'Pokémon'], ['mtg', 'MTG']].map(([k, l]) => `<button role="tab" aria-selected="${k === g}" data-g="${k}" class="${k === g ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-      ${valueSide ? `<div class="lcd${booted ? '' : ' boot'}">
-        <div class="lcd-k">Binder value</div>
-        <div class="big" id="h-big">${money(value)}</div>
-        <div class="lcd-d small">${chg != null ? deltaHtml(chg, startV) + ` past ${rangeLabel.toLowerCase()}` : 'Your value chart fills in as prices update each day.'}</div>
-      </div>
-      <div class="chart-wrap sm">${sparkline(s.map(x => ({ d: x.day, v: x.poke ?? 0 })), { w: 600, h: 96, holo: true })}</div>
-      <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="h-facts small muted"><span><b class="mono">${scopedCount.toLocaleString()}</b> cards · <b class="mono">${setCount}</b> ${setCount === 1 ? 'set' : 'sets'}</span>${thisWeek ? `<span>+${thisWeek} this week</span>` : ''}</div>` : `<div class="lcd${booted ? '' : ' boot'}">
-        <div class="lcd-k">In your box</div>
+      <div class="lcd${booted ? '' : ' boot'}">
+        <div class="lcd-k">${valueSide ? 'In your binder' : 'In your box'}</div>
         <div class="big"><span id="h-big">${scopedCount.toLocaleString()}</span> <span class="unit">${scopedCount === 1 ? 'card' : 'cards'}</span></div>
         <div class="lcd-d small">${thisWeek ? `+${thisWeek} this week · ` : ''}${setCount} ${setCount === 1 ? 'set' : 'sets'} · ${deckCount} ${deckCount === 1 ? 'deck' : 'decks'}</div>
         <div class="lcd-bars" aria-label="Cards added each day, last two weeks">${perDay.map((n, k) => `<i style="height:${n ? Math.max(14, Math.round(n / peak * 100)) : 6}%" class="${n ? 'on' : ''}" title="${days[k]}: ${n}"></i>`).join('')}</div>
-      </div>`}
+      </div>
     </section>
 
     <nav class="h-actions" aria-label="Quick actions">
@@ -149,9 +142,7 @@ function draw() {
       <span class="k">${esc(n.tag)}</span><b>${esc(n.title)}</b><span class="s">${n.sub}</span>
       ${n.pct != null ? `<span class="bar"><i style="width:${Math.round(n.pct * 100)}%"></i></span>` : ''}</a>`).join('')}</div>` : ''}
 
-    ${valueSide && movers.length ? `<h2>Movers <small>this week</small></h2><div class="hrow snap">${movers.map(moverCard).join('')}</div>` : ''}
     ${valueSide ? setsHtml() : ''}
-    ${valueSide && valuable.length ? `<h2>Most valuable <a class="small" href="#/collection">See all</a></h2><div class="grid h-grid">${valuable.slice(0, valuable.length >= 6 ? 6 : 3).map(r => tile(r.i, r.unit)).join('')}</div>` : ''}
     <div class="home-cols"><div>
       ${recent.length ? `<h2>Latest pulls <a class="small" href="#/collection">See all</a></h2><div id="h-box"></div>` : ''}
     </div><div>
@@ -160,7 +151,17 @@ function draw() {
       <div id="h-news"></div>
       <div id="h-pop"></div>
       <div id="h-meta"></div>
-    </div></div>`;
+    </div></div>
+    ${valueSide ? `<details class="h-market"${showPrices() || marketOpen ? ' open' : ''}>
+      <summary><span><b>Prices &amp; value</b><small>How your cards' market prices have moved</small></span><span class="chev" aria-hidden="true">›</span></summary>
+      <div class="h-market-body">
+        <div class="hm-value"><span class="small muted">Collection value</span><b class="mono">${money(value)}</b>${chg != null ? `<span class="small">${deltaHtml(chg, startV)} past ${rangeLabel.toLowerCase()}</span>` : ''}</div>
+        <div class="chart-wrap sm">${sparkline(s.map(x => ({ d: x.day, v: x.poke ?? 0 })), { w: 600, h: 80, holo: true })}</div>
+        <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
+        ${movers.length ? `<h3 class="hm-h">Movers this week</h3><div class="hrow snap">${movers.map(moverCard).join('')}</div>` : ''}
+        ${valuable.length ? `<h3 class="hm-h">Most valuable</h3><div class="grid h-grid">${valuable.slice(0, valuable.length >= 6 ? 6 : 3).map(r => tile(r.i, r.unit)).join('')}</div>` : ''}
+      </div></details>` : ''}`;
+  root.querySelector('.h-market')?.addEventListener('toggle', e => { marketOpen = e.target.open; });
 
   const boxEl = root.querySelector('#h-box');
   if (boxEl) deckBox(boxEl, recent.slice(0, 30).map(i => ({
@@ -174,9 +175,9 @@ function draw() {
   root.querySelector('#h-search').onclick = () => openSearch();
   root.querySelector('#h-game').onclick = e => { const b = e.target.closest('button[data-g]'); if (b) { state.settings.homeGame = b.dataset.g; save(); draw(); } };
   root.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); dismissAlert(b.dataset.dismiss, Number(b.dataset.p)); });
-  root.querySelector('#h-ranges')?.addEventListener('click', e => { const b = e.target.closest('button[data-r]'); if (b) { range = Number(b.dataset.r); draw(); } });
-  const shownNum = valueSide ? value : scopedCount;
-  countTo(root.querySelector('#h-big'), shownNum, valueSide ? v => money(v) : v => Math.round(v).toLocaleString(), { from: lastShownMode === activeGame() ? lastShown ?? 0 : 0, ms: valueSide ? 900 : 700 });
+  root.querySelector('#h-ranges')?.addEventListener('click', e => { const b = e.target.closest('button[data-r]'); if (b) { range = Number(b.dataset.r); marketOpen = true; draw(); } });
+  const shownNum = scopedCount;
+  countTo(root.querySelector('#h-big'), shownNum, v => Math.round(v).toLocaleString(), { from: lastShownMode === activeGame() ? lastShown ?? 0 : 0, ms: 700 });
   lastShown = shownNum; lastShownMode = activeGame(); booted = true;
   drawNews(); drawPopular(); drawFriends();
 }
@@ -205,7 +206,7 @@ function upNext(g) {
     const cv = coverage(d);
     const miss = cv.total - cv.have;
     if (!cv.total || !miss) continue;
-    out.push({ kind: 'deck', tag: 'Finish a deck', title: d.name, sub: `${miss} ${miss === 1 ? 'card' : 'cards'} to go${d.priced ? ` · ${money(cv.missingCost)}` : ''}`, pct: cv.pct, href: '#/deck/' + encodeURIComponent(d.id), score: 50 + cv.pct * 40 });
+    out.push({ kind: 'deck', tag: 'Finish a deck', title: d.name, sub: `${miss} ${miss === 1 ? 'card' : 'cards'} to go${d.priced && showPrices() ? ` · ${money(cv.missingCost)}` : ''}`, pct: cv.pct, href: '#/deck/' + encodeURIComponent(d.id), score: 50 + cv.pct * 40 });
   }
   for (const t of tracked()) {
     if (g !== 'all' && t.game !== g) continue;
@@ -226,7 +227,7 @@ function deckRows(g) {
       return swipeRow(esc(d.id), `<a class="li" href="#/deck/${encodeURIComponent(d.id)}">
         <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${d.game === 'mtg' ? 'MTG' : 'Pokémon'} · ${cv.have}/${cv.total} owned</div>
         <div class="bar"><i style="width:${Math.round(cv.pct * 100)}%"></i></div></div>
-        <div class="v">${d.priced && cv.missingCost > 0 ? `<small>${money(cv.missingCost)} to finish</small>` : cv.total && cv.have === cv.total ? '<small>Complete</small>' : ''}</div></a>`);
+        <div class="v">${d.priced && cv.missingCost > 0 && showPrices() ? `<small>${money(cv.missingCost)} to finish</small>` : d.priced && cv.missingCost > 0 ? `<small>${cv.total - cv.have} to go</small>` : cv.total && cv.have === cv.total ? '<small>Complete</small>' : ''}</div></a>`);
     });
 }
 
@@ -279,7 +280,7 @@ export function tile(i, unit, picked = false) {
     <div class="img">${i.image ? `<img loading="lazy" src="${esc(i.image)}" alt="${esc(i.name)}">` : ''}</div>
     ${i.qty > 1 ? `<span class="badge">×${i.qty}</span>` : ''}${i.grade ? `<span class="badge r">${esc(i.grade)}</span>` : ''}${i.trade ? '<span class="badge trade">Trade</span>' : ''}<span class="pick" aria-hidden="true"></span>
     <div class="meta"><div class="name">${esc(i.name)}</div><div class="set">${esc(i.set || '')} · #${esc(i.number || '')}</div>
-      <div class="price"><span>${money(unit)}</span></div></div></a>`;
+      ${showPrices() ? `<div class="price"><span>${money(unit)}</span></div>` : ''}</div></a>`;
 }
 
 

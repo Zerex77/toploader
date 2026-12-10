@@ -211,9 +211,14 @@ function updateSyncDot() {
 let resumed = false;
 async function boot() {
   await init();
+  // The title screen starts as soon as your collection is loaded; the first screen renders underneath.
+  import('./splash.js').then(m => m.runSplash()).catch(() => document.getElementById('splash')?.remove());
   for (const k of ['game', 'homeGame']) if (state.settings[k] && state.settings[k] !== 'all') state.settings[k] = 'all';
   let savedTheme = null; try { savedTheme = localStorage.getItem('toploader:theme'); } catch {}
   applyTheme(state.settings.theme || savedTheme || 'system');
+  // v3.29: value took a back seat. Old default sort (by value) becomes "recently added", once.
+  if (!state.settings.quietMigrated) { if (state.settings.sort === 'value') state.settings.sort = 'recent'; if (state.settings.bld) state.settings.bld.prices = false; state.settings.quietMigrated = true; save(); }
+  document.body.classList.toggle('quiet-prices', state.settings.prices !== true);
   netBanner();
   window.toploader = { state, save }; // handy for debugging from the console
   window.addEventListener('hashchange', route);
@@ -233,7 +238,6 @@ async function boot() {
     }
   } catch { /* fine */ }
   if (!resumed) await route();
-  import('./splash.js').then(m => m.runSplash()).catch(() => document.getElementById('splash')?.remove());
   handleAuthLinks();
   initSync().then(updateSyncDot);
   onAuthChange(user => {
