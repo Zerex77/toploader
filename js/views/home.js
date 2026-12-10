@@ -65,7 +65,7 @@ function nextUp(game) {
     const d = id && !getRecord(id)?.deleted && getRecord(id)?.data;
     if (d && d.game === game && Date.now() - last.t < 7 * 864e5) {
       const n = d.cards.filter(c => c.board !== 'maybe' && c.board !== 'side').reduce((t, c) => t + c.qty, 0);
-      out.push({ k: 'Keep building', title: d.name, sub: `${n} ${n === 1 ? 'card' : 'cards'}${d.format === 'commander' || d.commander ? ' of 100' : ''} · ${timeAgo(new Date(last.t).toISOString())}`, href: '#/build/' + encodeURIComponent(id), cta: 'Open builder', img: d.image, pct: d.commander ? Math.min(1, n / 100) : null, score: 200 });
+      out.push({ k: 'Keep building', title: d.name, sub: `${n} ${n === 1 ? 'card' : 'cards'}${d.format === 'commander' || d.commander ? ' of 100' : ''} · ${timeAgo(new Date(last.t).toISOString())}`, href: '#/build/' + encodeURIComponent(id), cta: 'Open builder', img: deckImg(d), pct: d.commander ? Math.min(1, n / 100) : null, score: 200 });
     }
   } catch { /* nothing to resume */ }
   for (const { w, price } of priceAlerts()) {
@@ -76,10 +76,10 @@ function nextUp(game) {
     if (d.game !== 'mtg' || out.some(o => o.title === d.name)) continue;
     const n = d.cards.filter(c => c.board !== 'maybe' && c.board !== 'side').reduce((t, c) => t + c.qty, 0);
     const cmd = d.format === 'commander' || d.cards.some(c => c.board === 'commander');
-    if (cmd && n < 100) { out.push({ k: 'Finish a deck', title: d.name, sub: `${100 - n} to go`, href: '#/deck/' + encodeURIComponent(d.id), cta: 'Finish it', img: d.image, pct: n / 100, score: 60 + n / 4 }); continue; }
+    if (cmd && n < 100) { out.push({ k: 'Finish a deck', title: d.name, sub: `${100 - n} to go`, href: '#/deck/' + encodeURIComponent(d.id), cta: 'Finish it', img: deckImg(d), pct: n / 100, score: 60 + n / 4 }); continue; }
     const cv = coverage(d);
     const miss = cv.total - cv.have;
-    if (cv.total && miss && miss <= 15) out.push({ k: 'Almost built', title: d.name, sub: `${miss} ${miss === 1 ? 'card' : 'cards'} left to get`, href: '#/deck/' + encodeURIComponent(d.id), cta: 'See what’s missing', img: d.image, pct: cv.pct, score: 40 + cv.pct * 30 });
+    if (cv.total && miss && miss <= 15) out.push({ k: 'Almost built', title: d.name, sub: `${miss} ${miss === 1 ? 'card' : 'cards'} left to get`, href: '#/deck/' + encodeURIComponent(d.id), cta: 'See what’s missing', img: deckImg(d), pct: cv.pct, score: 40 + cv.pct * 30 });
   }
   for (const t of tracked()) {
     if (t.game !== game) continue;
@@ -104,7 +104,7 @@ function heroHtml(n, empty) {
     </section>`;
   if (!n) return '';
   return `<a class="hb-hero" href="${esc(n.href)}">
-      ${n.img && !n.logo ? `<div class="hb-art" style="background-image:url('${esc(n.img)}')"></div><img class="hb-card" src="${esc(n.img)}" alt="" loading="lazy">` : n.img ? `<img class="hb-logo" src="${esc(n.img)}" alt="">` : ''}
+      ${n.img && !n.logo ? `<img class="hb-art" src="${esc(artCrop(n.img))}" alt=""><img class="hb-card" src="${esc(n.img)}" alt="" loading="lazy">` : n.img ? `<img class="hb-logo" src="${esc(n.img)}" alt="">` : ''}
       <div class="hb-hero-body"><span class="hb-k">${esc(n.k)}</span><h2>${esc(n.title)}</h2><p>${esc(n.sub)}</p>
         ${n.pct != null ? `<span class="hb-bar"><i style="width:${Math.round(n.pct * 100)}%"></i></span>` : ''}
         <span class="hb-cta">${esc(n.cta)} <b aria-hidden="true">›</b></span></div>
@@ -141,8 +141,8 @@ function draw() {
     ${next.length > 1 ? `<div class="hb-also">${next.slice(1, 4).map(n => `<a href="${esc(n.href)}"><span class="hb-k">${esc(n.k)}</span><b>${esc(n.title)}</b><small>${esc(n.sub)}</small></a>`).join('')}</div>` : ''}
 
     <nav class="hb-grid" aria-label="Toploader">
-      ${poke ? bigTile({ href: '#/collection', k: 'collection', label: 'Binder', stat: count ? `${count.toLocaleString()} ${count === 1 ? 'card' : 'cards'}` : 'Empty', sub: count ? `${sets} ${sets === 1 ? 'set' : 'sets'} · tap to browse` : 'Add your first cards', art: its.find(i => i.image)?.image?.replace('/low.webp', '/high.webp') })
-        : bigTile({ href: '#/decks', k: 'decks', label: 'Decks', stat: myDecks.length ? `${myDecks.length} ${myDecks.length === 1 ? 'deck' : 'decks'}` : 'Start one', sub: myDecks.length ? 'Build, tune and finish' : 'Build from your collection', art: myDecks.map(deckImg).find(Boolean), action: '<button class="hb-pill" id="hb-new2">+ New deck</button>' })}
+      ${poke ? bigTile({ href: '#/collection', k: 'collection', label: 'Binder', stat: count ? `${count.toLocaleString()} ${count === 1 ? 'card' : 'cards'}` : 'Empty', sub: count ? `${sets} ${sets === 1 ? 'set' : 'sets'} · tap to browse` : 'Add your first cards', slides: shuffle(its.filter(i => i.image)).slice(0, 6).map(i => ({ src: i.image.replace('/low.webp', '/high.webp'), name: i.name, full: true })) })
+        : bigTile({ href: '#/decks', k: 'decks', label: 'Decks', stat: myDecks.length ? `${myDecks.length} ${myDecks.length === 1 ? 'deck' : 'decks'}` : 'Start one', sub: myDecks.length ? 'Build, tune and finish' : 'Build from your collection', slides: shuffle(myDecks.map(d => ({ src: artCrop(deckImg(d)), name: d.name })).filter(x => x.src)).slice(0, 6), action: '<button class="hb-pill" id="hb-new2">+ New deck</button>' })}
       ${poke
         ? tile('#/sets', 'sets', 'Sets', tr.length ? `${tr.length} tracking` : 'Browse', best ? `Best: ${Math.round(best.pct * 100)}% done` : 'Pick a set to complete')
         : tile('#/collection', 'collection', 'Collection', count ? count.toLocaleString() : 'Empty', count ? `${sets} ${sets === 1 ? 'set' : 'sets'}` : 'Add your first cards')}
@@ -171,6 +171,7 @@ function draw() {
   root.querySelector('#hb-new')?.addEventListener('click', newDeck);
   root.querySelector('#hb-new2')?.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); newDeck(); });
   fillLive(game);
+  startSlides();
   drawPopular();
 }
 
@@ -183,11 +184,36 @@ const deckImg = d => d.image || (() => {
 })();
 
 // The big tile: what this side of the app is mostly about (decks for Magic, the binder for Pokémon).
-function bigTile({ href, k, label, stat, sub, art, action = '' }) {
-  return `<a class="hb-tile hb-big" href="${href}">
-    ${art ? `<span class="hb-big-art" style="background-image:url('${esc(art)}')"></span><img class="hb-big-card" src="${esc(art)}" alt="" loading="lazy">` : ''}
+// The big tile: what this side of the app is mostly about (decks for Magic, the binder for Pokémon).
+// Your decks' commander art fills it edge to edge, drifting slowly, and crossfades to the next deck.
+function bigTile({ href, k, label, stat, sub, slides = [], action = '' }) {
+  return `<a class="hb-tile hb-big${slides.length ? ' has-art' : ''}" href="${href}">
+    ${slides.length ? `<span class="hb-slides">${slides.map((x, i) => `<img class="${i === 0 ? 'on' : ''}${x.full ? ' full' : ''}" src="${esc(x.src)}" alt="" ${i ? 'loading="lazy"' : ''} data-name="${esc(x.name)}">`).join('')}</span>` : ''}
     <span class="hb-ic">${icon(k)}</span>
-    <span class="hb-big-body"><span class="hb-l">${label}</span><span class="hb-s">${stat}</span><span class="hb-sub">${sub}</span>${action}</span></a>`;
+    <span class="hb-big-body">${slides.length > 0 && !slides[0].full ? `<span class="hb-now" id="hb-now">${esc(slides[0].name)}</span>` : ''}<span class="hb-l">${label}</span><span class="hb-s">${stat}</span><span class="hb-sub">${sub}</span>${action}</span></a>`;
+}
+const shuffle = a => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
+// The art-only crop of a Scryfall picture (no frame or text), for full-bleed backgrounds.
+const artCrop = u => !u ? null
+  : /cards\.scryfall\.io\//.test(u) ? u.replace(/\/(normal|large|small|png|border_crop)\//, '/art_crop/').replace(/\.png(\?|$)/, '.jpg$1')
+  : /api\.scryfall\.com\/cards\/named/.test(u) ? u.replace(/version=[a-z_]+/, 'version=art_crop')
+  : u;
+let slideTimer = null;
+function startSlides() {
+  clearInterval(slideTimer);
+  const box = root.querySelector('.hb-slides');
+  const imgs = box ? [...box.querySelectorAll('img')] : [];
+  if (imgs.length < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let i = 0;
+  slideTimer = setInterval(() => {
+    if (!box.isConnected) return clearInterval(slideTimer);
+    if (document.hidden) return;
+    imgs[i].classList.remove('on');
+    i = (i + 1) % imgs.length;
+    imgs[i].classList.add('on');
+    const now = root.querySelector('#hb-now');
+    if (now) { now.classList.remove('in'); void now.offsetWidth; now.textContent = imgs[i].dataset.name; now.classList.add('in'); }
+  }, 5200);
 }
 
 function deckCard(d) {
