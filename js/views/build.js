@@ -463,6 +463,7 @@ async function drawCoach() {
       <div><div class="co-t">${pct != null ? `Matches ${pct}% of the average ${esc(coachData.commander)} deck` : esc(coachData.commander)}</div>
         <div class="co-s">From thousands of ${esc(coachData.commander)} decks on EDHREC: what players run most, and what works best with your commander.</div></div>
     </div>
+    <button class="btn block co-bracket" id="co-bracket"><span>Bracket planner</span><small>${d.targetBracket ? `Target ${d.targetBracket}` : 'Pick a bracket and get the changes to reach it'}</small></button>
     ${n < want ? `<button class="btn primary block co-auto" id="co-auto">Auto-complete: fill the last ${want - n} card${want - n === 1 ? '' : 's'}</button><p class="small muted co-note">Cards you own go in first, then the most played ones, then basic lands to reach ${landTarget(d)} lands. You see the list before anything changes.</p>` : ''}
     ${c.swaps.length ? `<h4 class="co-h">Swaps <small>${c.swaps.length}</small></h4>
       <div class="co-swaps">${c.swaps.slice(0, 10).map((s, i) => `<div class="co-swap" data-i="${i}">
@@ -832,6 +833,7 @@ export function render(el, param) {
     if (b.id === 'bd-more-all') { if (shown.length > mineShown) { mineShown += 120; return drawGrid(); } allPage++; b.disabled = true; b.textContent = 'Loading…'; return loadAll(true); }
     if (b.id === 'co-retry') { coachErr = null; return drawCoach(); }
     if (b.id === 'co-auto') return autoComplete();
+    if (b.id === 'co-bracket') return import('../bracketplan.js').then(m => m.openBracketPlan({ deck, save: next => serial(() => commitSafe(next)), saveMeta: next => saveDeckRecord(id, next) }));
     if (b.dataset.af) { state.settings.coachAdds = b.dataset.af; saveState(); return drawCoach(); }
     if (b.dataset.peek) {
       const list = shown.some(x => x.name === b.dataset.peek) ? shown : null;

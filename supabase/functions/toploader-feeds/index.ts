@@ -9,6 +9,7 @@
 //   GET /import?url=                  import a Moxfield or Archidekt deck link
 //   GET /pokemon/meta                 current Pokémon TCG meta decks (Limitless)
 //   POST /bracket                    Commander bracket data via Commander Spellbook (Game Changers, combos…)
+//   POST /combos                     Combos the deck is one card away from (Commander Spellbook)
 //   GET /snapshot                     daily price snapshot in batches (pg_cron starts it; it chains itself until every tracked card is priced)
 // Deployed with verify_jwt = true: callers send the project anon key (the app and pg_cron do).
 
@@ -25,7 +26,7 @@ const ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || 'https://zerex77.github.io')
 const originOk = (o: string | null) => !o || ORIGINS.includes(o) || o === 'capacitor://localhost' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
 
 // Requests per caller per 10 minutes (cached responses don't count).
-const LIMITS = { bracket: 40, import: 20, snapshot: 300, default: 90 };
+const LIMITS = { bracket: 40, combos: 30, import: 20, snapshot: 300, default: 90 };
 
 // Small in-memory cache (per running instance).
 const cache = new Map<string, { t: number; body: string }>();
@@ -42,7 +43,7 @@ Deno.serve(async (req: Request) => {
   if (hit && Date.now() - hit.t < TTL) return cors(new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Cache': 'hit' } }), origin);
   let res: Response;
   try {
-    const group = (key.match(/^\/(bracket|import|snapshot)/) || [])[1] || 'default';
+    const group = (key.match(/^\/(bracket|combos|import|snapshot)/) || [])[1] || 'default';
     const ip = (req.headers.get('x-forwarded-for') || req.headers.get('cf-connecting-ip') || 'unknown').split(',')[0].trim();
     if (!(await allowed(`${group}:${ip}`, LIMITS[group]))) return cors(json({ error: 'Too many requests. Try again in a few minutes.' }, 429), origin);
     res = await route(url, env, req);
@@ -98,6 +99,7 @@ async function route(url, env, req) {
   if (p === '/pokemon/meta') return json(await pokemonMeta());
   if (p === '/snapshot') return json(await snapshotPrices(env));
   if (p === '/bracket' && req.method === 'POST') return json(await bracket(await req.json()));
+  if (p === '/combos' && req.method === 'POST') return json(await nearCombos(await req.json()));
   return json({ error: 'Not found' }, 404);
 }
 
@@ -421,6 +423,30 @@ async function bracket(body) {
       twoCard: !!c.definitelyTwoCard, maybeTwoCard: !!c.arguablyTwoCard, speed: c.speed ?? null,
       lock: !!c.lock, extraTurn: !!c.extraTurn, massLandDenial: !!c.massLandDenial,
     })),
+  };
+}
+
+// Combos the deck is one card away from (Commander Spellbook "find my combos").
+// body: {commanders: [name], main: [{card, quantity}]}
+async function nearCombos(body) {
+  const commanders = (body.commanders || []).slice(0, 4).map(n => ({ card: String(n).slice(0, 200) }));
+  const main = (body.main || []).slice(0, 250).map(c => ({ card: String(c.card).slice(0, 200), quantity: 1 }));
+  const have = new Set([...commanders, ...main].map(c => c.card.toLowerCase()));
+  const res = await fetch('https://backend.commanderspellbook.com/find-my-combos', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA }, body: JSON.stringify({ commanders, main }),
+  });
+  if (!res.ok) throw new Error(`Commander Spellbook ${res.status}`);
+  const d = await res.json();
+  const almost = (d.results?.almostIncluded || []).filter(c => c.legalities?.commander !== false);
+  return {
+    combos: almost.sort((a, b) => (b.popularity || 0) - (a.popularity || 0)).slice(0, 40).map(c => {
+      const cards = (c.uses || []).map(u => u.card?.name).filter(Boolean);
+      return {
+        id: c.id, cards, missing: cards.filter(n => !have.has(n.toLowerCase()) && !have.has(n.split(' // ')[0].toLowerCase())),
+        produces: (c.produces || []).map(f => f.feature?.name).filter(Boolean).slice(0, 3),
+        twoCard: cards.length <= 2, popularity: c.popularity || 0, mana: c.manaValueNeeded ?? null,
+      };
+    }).filter(c => c.missing.length === 1),
   };
 }
 

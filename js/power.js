@@ -23,6 +23,19 @@ export async function fetchBracketData(d) {
   return res.json();
 }
 
+// Combos the deck is one card away from (for planning a higher bracket).
+export async function fetchNearCombos(d) {
+  if (!CONFIG.WORKER_URL) return { combos: [] };
+  const cards = main(d);
+  const res = await fetch(CONFIG.WORKER_URL + '/combos', {
+    method: 'POST',
+    body: JSON.stringify({ commanders: cards.filter(c => c.board === 'commander').map(c => c.name), main: cards.filter(c => c.board !== 'commander').map(c => ({ card: c.name, quantity: c.qty })) }),
+    headers: { 'Content-Type': 'application/json', apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: `Bearer ${CONFIG.SUPABASE_ANON_KEY}` },
+  });
+  if (!res.ok) throw new Error('Combo search ' + res.status);
+  return res.json();
+}
+
 /* ---------- MTG / Commander ---------- */
 
 export const BRACKETS = { 1: 'Exhibition', 2: 'Core', 3: 'Upgraded', 4: 'Optimized', 5: 'cEDH' };

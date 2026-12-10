@@ -599,6 +599,7 @@ function powerCard(a) {
       <div class="flags">${issues ? `<span class="chip warn">${issues} legality issue${issues > 1 ? 's' : ''}</span>` : '<span class="chip ok">Legal</span>'}
         ${a.game === 'mtg' && a.gameChangers.length ? `<span class="chip">${a.gameChangers.length} Game Changer${a.gameChangers.length > 1 ? 's' : ''}</span>` : ''}
         ${a.game === 'mtg' && a.combos.length ? `<span class="chip">${a.combos.length} combo${a.combos.length > 1 ? 's' : ''}</span>` : ''}
+        ${a.game === 'mtg' && deck()?.targetBracket ? `<span class="chip ${deck().targetBracket === a.bracket ? 'ok' : 'warn'}">Target ${deck().targetBracket}${deck().targetBracket === a.bracket ? ' ✓' : ''}</span>` : ''}
         <span class="chip">Details ›</span></div></div></button>`;
 }
 
@@ -610,6 +611,7 @@ function openPower(d, a) {
     const roleRow = [['Ramp', a.roles.ramp], ['Card draw', a.roles.draw], ['Removal', a.roles.removal], ['Board wipes', a.roles.wipe], ['Tutors', a.roles.tutor], ['Fast mana', a.roles.fast]];
     body = `
       <p class="small muted" style="margin:-4px 0 12px">Power ${a.power}/10 is Toploader's estimate. The bracket follows the official Commander Brackets rules.</p>
+      ${isPreview(id) ? '' : `<button class="btn primary block" id="pw-plan" style="margin-bottom:14px">Plan for a bracket${d.targetBracket ? ` · target ${d.targetBracket}` : ''}</button>`}
       ${a.why.length ? `<div class="flags" style="margin-bottom:12px">${a.why.map(w => `<span class="chip">${esc(w)}</span>`).join('')}</div>` : ''}
       ${a.gameChangers.length ? `<div class="section-head"><span>Game Changers</span><span>${a.gameChangers.length}</span></div><p style="margin:4px 0 10px">${a.gameChangers.map(esc).join(', ')}</p>` : ''}
       ${a.combos.length ? `<div class="section-head"><span>Combos</span><span>${a.combos.length}</span></div>${a.combos.slice(0, 8).map(c => `<div style="margin:6px 0 10px"><div>${c.cards.map(esc).join(' + ')}</div><div class="small muted">${c.produces.map(esc).join(' · ')}${c.twoCard ? ' · two-card' : ''}</div></div>`).join('')}` : ''}
@@ -633,7 +635,12 @@ function openPower(d, a) {
         <span>Draw &amp; search cards</span><span>${a.engine}</span></div>
       <div class="section-head"><span>Legality · Standard</span></div>${checks}`;
   }
-  modal(`<h3>${esc(d.name)} <button class="btn sm" data-close>Close</button></h3>${body}`);
+  const pm = modal(`<h3>${esc(d.name)} <button class="btn sm" data-close>Close</button></h3>${body}`);
+  pm.el.querySelector('#pw-plan')?.addEventListener('click', async () => {
+    pm.close();
+    const { openBracketPlan } = await import('../bracketplan.js');
+    openBracketPlan({ deck, save });
+  });
 }
 
 // Flip through the deck like a real deck box. Commander first, then the rest by type.
