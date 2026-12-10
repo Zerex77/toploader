@@ -234,7 +234,7 @@ async function drawPokeMeta() {
   }
 }
 
-function openNewDeck() {
+export function openNewDeck() {
   const m = modal(`<h3>New deck <button class="btn sm" data-close>Cancel</button></h3>
     <div class="seg" id="n-game" style="margin-bottom:8px"><button data-g="mtg" class="${gameOn('mtg') ? 'on' : ''}">MTG</button><button data-g="pokemon" class="${gameOn('pokemon') ? 'on' : ''}">Pokémon</button></div>
     <label class="field"><span>Deck name</span><input class="input" id="n-name" placeholder="e.g. Krenko Goblins"></label>

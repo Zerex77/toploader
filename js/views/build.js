@@ -120,6 +120,7 @@ function commit(next, { quiet = false } = {}) {
   st.redo = [];
   saveDeckRecord(id, next);
   keepStack();
+  markBuilding();
   afterChange(quiet);
 }
 function afterChange(quiet) {
@@ -155,6 +156,8 @@ function redo() {
     keepStack(); haptic(); blip(); afterChange(true);
   });
 }
+// Home's "Keep building" card: the deck you last worked on in the builder.
+function markBuilding() { try { localStorage.setItem('toploader:lastBuild', JSON.stringify({ id, t: Date.now() })); } catch { /* private mode */ } }
 let pingT;
 function savedPing() {
   const el = root?.querySelector('#bd-saved'); if (!el) return;
@@ -747,6 +750,7 @@ export function render(el, param) {
   f = { src: saved.src && (saved.src !== 'coach' || canC) ? saved.src : owned.length ? 'mine' : 'all', q: '', colors: new Set(), mv: null, type: '', role: '', rarity: '',
     fits: saved.fits !== false, hideIn: !!saved.hideIn, ownedOnly: !!saved.ownedOnly, sort: saved.sort || 'cost' };
   document.body.classList.add('bd-mode');
+  markBuilding();
   root.innerHTML = `<div class="bd">
     <header class="bd-top">
       <a class="bd-back" href="#/deck/${encodeURIComponent(id)}" data-back aria-label="Back to the deck">‹</a>

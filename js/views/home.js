@@ -1,12 +1,10 @@
-// Home: greeting, what's in your box, quick actions, what to do next, latest pulls, decks, news.
-// Deliberately no collection value here: Toploader is about collecting, not the portfolio.
+// Home: the hub. A greeting and search, one card to pick up where you left off, then a tile for
+// every part of the app with one live number each, your decks (or sets) in a row, and what other
+// players are building. No feeds of recent pulls, no weekly stats: get where you're going fast.
 import { gameOn, activeGame } from '../config.js';
-import { countTo } from '../motion.js';
-import { myProfile, friendFeed } from '../social.js';
-import { deckBox } from '../boxview.js';
-import { swipeRow, swipeToDelete } from '../swipe.js';
-import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast } from '../ui.js';
-import { items, portfolio, snaps, unitValue, itemTotal, card, localHistory, state, save, priceAlerts, dismissAlert, decks, showPrices } from '../store.js';
+import { myProfile, friendsList } from '../social.js';
+import { esc, money, pct, deltaHtml, sparkline, timeAgo, toast, modal } from '../ui.js';
+import { items, portfolio, snaps, unitValue, card, localHistory, state, save, priceAlerts, decks, showPrices, wants, getRecord } from '../store.js';
 import { coverage } from '../decklist.js';
 import { tracked, progress } from '../sets.js';
 import { workerEnabled, getNews, getHotCommanders, getPokemonMeta } from '../api/feeds.js';
@@ -14,8 +12,7 @@ import { refreshPrices } from '../api/cards.js';
 import { openSearch } from './add.js';
 import { searchBox, wireSearch } from './usearch.js';
 
-let lastShown = null, lastShownMode = null, booted = false;
-let root, range = 30, searching = false, marketOpen = false;
+let root, searching = false, range = 30;
 const RANGES = [[7, '7D'], [30, '30D'], [90, '90D'], [365, '1Y'], [0, 'ALL']];
 
 export function render(el) { root = el; draw(); }
@@ -24,7 +21,7 @@ export function render(el) { root = el; draw(); }
 export async function onPull() {
   if (!items().length) return;
   try { const n = await refreshPrices(); toast(`Prices updated for ${n} cards`); }
-  catch (e) { toast("Couldn't update prices. Try again in a moment."); }
+  catch { toast("Couldn't update prices. Try again in a moment."); }
 }
 // Don't redraw under someone who's typing a search; the results update themselves.
 export function refresh() { if (root?.isConnected && !searching) draw(); }
@@ -43,203 +40,183 @@ export function cardMove(item) {
   return null;
 }
 
-function draw() {
-  const its = items();
-  const p = portfolio();
-  const all = snaps();
-  const since = range ? new Date(Date.now() - range * 864e5).toISOString().slice(0, 10) : '';
-  const s = all.filter(x => x.day >= since);
-  const prevSnap = s.length > 1 ? s[0] : null;
-  const change = prevSnap ? p.total - prevSnap.total : null;
-  const rangeLabel = RANGES.find(r => r[0] === range)[1];
+const I = {
+  scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9" rx="1"/>',
+  collection: '<rect x="3.5" y="4" width="7" height="9.5" rx="1.2"/><rect x="13.5" y="4" width="7" height="9.5" rx="1.2"/><path d="M3.5 17.5h17M3.5 20.5h17"/>',
+  decks: '<rect x="6" y="3.5" width="11" height="15" rx="1.5"/><path d="M4 7v12.5A1.5 1.5 0 0 0 5.5 21H14"/>',
+  sets: '<rect x="4" y="4" width="7" height="7" rx="1.2"/><rect x="13" y="4" width="7" height="7" rx="1.2"/><rect x="4" y="13" width="7" height="7" rx="1.2"/><path d="M14 16.5h5M16.5 14v5"/>',
+  want: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
+  friends: '<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="10" r="2.5"/><path d="M15.5 14.6A4.5 4.5 0 0 1 21 19"/>',
+  news: '<rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M8 9h8M8 12.5h8M8 16h5"/>',
+  value: '<path d="M4 17l5-5 4 3 7-8"/><path d="M15 7h5v5"/>',
+  build: '<rect x="3.5" y="6" width="9" height="13" rx="1.4"/><path d="M16 4v8M12 8h8"/>',
+  import: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+};
+const icon = (k, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
 
-  const hour = new Date().getHours();
-  const hello = hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-
-  if (!its.length) {
-    const ic = d => `<span class="ic"><svg viewBox="0 0 24 24">${d}</svg></span>`;
-    const myDecks = deckRows('all');
-    root.innerHTML = `
-      <div class="h-top"><div><h1 class="h-hello">${hello}</h1><div class="small muted">${today}</div></div></div>
-      ${searchBox('hs')}
-      <section class="h-value h-start">
-        <div class="label">Your collection</div>
-        <div class="lcd${booted ? '' : ' boot'}"><div class="lcd-k">${gameOn('pokemon') ? 'In your binder' : 'In your box'}</div><div class="big">0 <span class="unit">cards</span></div></div>
-        <p class="small muted" style="margin:8px 0 12px">${gameOn('pokemon') ? 'Add your first cards to start filling your binder.' : 'Add your first cards to start filling the box.'}</p>
-        <div class="start">
-          <a class="first" href="#/scan">${ic('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9"/>')}<span><b>Scan cards</b><small>Point your camera. Pile mode handles stacks.</small></span><span class="chev">›</span></a>
-          <button id="h-import">${ic('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')}<span><b>Import a collection</b><small>From Collectr, TCGplayer, ManaBox, Moxfield…</small></span><span class="chev">›</span></button>
-          <button id="h-add">${ic('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<span><b>Search by name</b><small>Find any card and add it by hand.</small></span><span class="chev">›</span></button>
-        </div>
-      </section>
-      <div class="home-cols"><div>
-        ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list h-decks">${myDecks.join('')}</div>` : ''}
-        <div id="h-friends"></div>
-        <div id="h-pop"></div>
-        <div id="h-meta"></div>
-      </div><div>
-        <div id="h-news"></div>
-      </div></div>`;
-    wireSearch(root, 'hs', { onActive: a => { searching = a; } });
-    wireDeckSwipe();
-    root.querySelector('#h-add').onclick = () => openSearch();
-    root.querySelector('#h-import').onclick = async () => (await import('./import.js')).openImport();
-    booted = true;
-    drawPopular(); drawNews(); drawFriends();
-    return;
-  }
-
-  const g = state.settings.homeGame || 'all';
-  const pick = o => g === 'all' ? o.total : g === 'pokemon' ? o.poke : o.mtg;
-  const scoped = g === 'all' ? its : its.filter(i => i.game === g);
-  const recent = [...scoped].sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
-  const scopedCount = scoped.reduce((t, i) => t + (i.qty || 1), 0);
-  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
-  const thisWeek = scoped.filter(i => (i.addedAt || '') >= weekAgo).reduce((t, i) => t + (i.qty || 1), 0);
-  const setCount = new Set(scoped.map(i => i.game + ':' + (i.setCode || i.set || ''))).size;
-  const deckCount = decks().filter(d => g === 'all' || d.game === g).length;
-  // Cards added on each of the last 14 days, for the little activity bars on the screen.
-  const days = Array.from({ length: 14 }, (_, k) => new Date(Date.now() - (13 - k) * 864e5).toISOString().slice(0, 10));
-  const perDay = days.map(d => scoped.filter(i => (i.addedAt || '').slice(0, 10) === d).reduce((t, i) => t + (i.qty || 1), 0));
-  const peak = Math.max(1, ...perDay);
-  const next = upNext(g);
-  const myDecks = gameOn('pokemon') ? [] : deckRows(g);
-  // Pokémon side is about the collection's value: value readout, movers, most valuable.
-  const valueSide = gameOn('pokemon');
-  const value = p.poke || 0;
-  const startV = prevSnap ? prevSnap.poke ?? 0 : null;
-  const chg = startV != null ? value - startV : null;
-  const ranked = valueSide ? scoped.map(i => ({ i, unit: unitValue(i), move: cardMove(i) })) : [];
-  const valuable = [...ranked].sort((a, b) => (b.unit ?? 0) - (a.unit ?? 0)).slice(0, 6);
-  const movers = ranked.filter(r => r.move && r.unit >= 0.5 && Math.abs(r.move.change) >= 0.005).sort((a, b) => Math.abs(b.move.change) - Math.abs(a.move.change)).slice(0, 10);
-  const ic = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
-
-  root.innerHTML = `
-    <div class="h-top"><div><h1 class="h-hello">${hello}</h1>
-      <div class="small muted">${today}</div></div></div>
-    ${searchBox('hs')}
-
-    <section class="h-value">
-      <div class="row"><div class="label">Your collection</div><span class="spacer"></span>
-        <div class="seg sm" id="h-game" role="tablist" aria-label="Game">${[['all', 'All'], ['pokemon', 'Pokémon'], ['mtg', 'MTG']].map(([k, l]) => `<button role="tab" aria-selected="${k === g}" data-g="${k}" class="${k === g ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-      <div class="lcd${booted ? '' : ' boot'}">
-        <div class="lcd-k">${valueSide ? 'In your binder' : 'In your box'}</div>
-        <div class="big"><span id="h-big">${scopedCount.toLocaleString()}</span> <span class="unit">${scopedCount === 1 ? 'card' : 'cards'}</span></div>
-        <div class="lcd-d small">${thisWeek ? `+${thisWeek} this week · ` : ''}${setCount} ${setCount === 1 ? 'set' : 'sets'} · ${deckCount} ${deckCount === 1 ? 'deck' : 'decks'}</div>
-        <div class="lcd-bars" aria-label="Cards added each day, last two weeks">${perDay.map((n, k) => `<i style="height:${n ? Math.max(14, Math.round(n / peak * 100)) : 6}%" class="${n ? 'on' : ''}" title="${days[k]}: ${n}"></i>`).join('')}</div>
-      </div>
-    </section>
-
-    <nav class="h-actions" aria-label="Quick actions">
-      <a href="#/scan">${ic('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="7.5" width="6" height="9" rx="1"/>')}<span>Scan</span></a>
-      <button id="h-search">${ic('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<span>Search</span></button>
-      <a href="#/sets">${ic('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><path d="M14 16.5h5M16.5 14v5"/>')}<span>Sets</span></a>
-      ${valueSide ? `<a href="#/wishlist">${ic('<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>')}<span>Wishlist</span></a>` : `<a href="#/decks">${ic('<rect x="6" y="3.5" width="11" height="15" rx="1.5"/><path d="M4 7v12.5A1.5 1.5 0 0 0 5.5 21H14"/>')}<span>Decks</span></a>`}
-    </nav>
-
-    ${next.length ? `<h2>Up next</h2><div class="hrow snap">${next.map(n => `<a class="nx ${n.kind}" href="${n.href}">
-      <span class="k">${esc(n.tag)}</span><b>${esc(n.title)}</b><span class="s">${n.sub}</span>
-      ${n.pct != null ? `<span class="bar"><i style="width:${Math.round(n.pct * 100)}%"></i></span>` : ''}</a>`).join('')}</div>` : ''}
-
-    ${valueSide ? setsHtml() : ''}
-    <div class="home-cols"><div>
-      ${recent.length ? `<h2>Latest pulls <a class="small" href="#/collection">See all</a></h2><div id="h-box"></div>` : ''}
-    </div><div>
-      ${myDecks.length ? `<h2>Your decks <a class="small" href="#/decks">All decks</a></h2><div class="list h-decks">${myDecks.join('')}</div>` : ''}
-      <div id="h-friends"></div>
-      <div id="h-news"></div>
-      <div id="h-pop"></div>
-      <div id="h-meta"></div>
-    </div></div>
-    ${valueSide ? `<details class="h-market"${showPrices() || marketOpen ? ' open' : ''}>
-      <summary><span><b>Prices &amp; value</b><small>How your cards' market prices have moved</small></span><span class="chev" aria-hidden="true">›</span></summary>
-      <div class="h-market-body">
-        <div class="hm-value"><span class="small muted">Collection value</span><b class="mono">${money(value)}</b>${chg != null ? `<span class="small">${deltaHtml(chg, startV)} past ${rangeLabel.toLowerCase()}</span>` : ''}</div>
-        <div class="chart-wrap sm">${sparkline(s.map(x => ({ d: x.day, v: x.poke ?? 0 })), { w: 600, h: 80, holo: true })}</div>
-        <div class="ranges" id="h-ranges">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
-        ${movers.length ? `<h3 class="hm-h">Movers this week</h3><div class="hrow snap">${movers.map(moverCard).join('')}</div>` : ''}
-        ${valuable.length ? `<h3 class="hm-h">Most valuable</h3><div class="grid h-grid">${valuable.slice(0, valuable.length >= 6 ? 6 : 3).map(r => tile(r.i, r.unit)).join('')}</div>` : ''}
-      </div></details>` : ''}`;
-  root.querySelector('.h-market')?.addEventListener('toggle', e => { marketOpen = e.target.open; });
-
-  const boxEl = root.querySelector('#h-box');
-  if (boxEl) deckBox(boxEl, recent.slice(0, 30).map(i => ({
-    key: i.key, name: i.name,
-    image: card(i.key)?.imageLarge || i.image?.replace('/low.webp', '/high.webp'),
-    sub: `${esc(i.set || '')} · #${esc(i.number || '')}${i.addedAt ? ' · added ' + esc(timeAgo(i.addedAt)) : ''}`,
-  })), { label: 'Your latest pulls', brand: 'Latest pulls', onOpen: c => { location.hash = '#/card/' + encodeURIComponent(c.key); } });
-
-  wireSearch(root, 'hs', { onActive: a => { searching = a; } });
-  wireDeckSwipe();
-  root.querySelector('#h-search').onclick = () => openSearch();
-  root.querySelector('#h-game').onclick = e => { const b = e.target.closest('button[data-g]'); if (b) { state.settings.homeGame = b.dataset.g; save(); draw(); } };
-  root.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); dismissAlert(b.dataset.dismiss, Number(b.dataset.p)); });
-  root.querySelector('#h-ranges')?.addEventListener('click', e => { const b = e.target.closest('button[data-r]'); if (b) { range = Number(b.dataset.r); marketOpen = true; draw(); } });
-  const shownNum = scopedCount;
-  countTo(root.querySelector('#h-big'), shownNum, v => Math.round(v).toLocaleString(), { from: lastShownMode === activeGame() ? lastShown ?? 0 : 0, ms: 700 });
-  lastShown = shownNum; lastShownMode = activeGame(); booted = true;
-  drawNews(); drawPopular(); drawFriends();
-}
-
-// What friends pulled lately (only when signed in with a profile).
-async function drawFriends() {
-  const box = root.querySelector('#h-friends');
-  if (!box || !myProfile()) return;
-  try {
-    const feed = (await friendFeed(40)).filter(i => i.game === activeGame()).slice(0, 16);
-    if (!box.isConnected || !feed.length) return;
-    const { feedTile } = await import('./friends.js');
-    box.innerHTML = `<h2>Friends' pulls <a class="small" href="#/friends">Friends</a></h2><div class="hrow fr-feed row-feed">${feed.map(feedTile).join('')}</div>`;
-  } catch { /* optional */ }
-}
-
-// Things worth doing next: price targets hit, decks close to done, sets close to done.
-function upNext(g) {
+// The one thing to pick up next: the deck you were just building, a deck or set close to done,
+// a price target that hit. Plus a couple of smaller "also" items.
+function nextUp(game) {
   const out = [];
+  try {
+    const last = JSON.parse(localStorage.getItem('toploader:lastBuild') || 'null');
+    const id = last?.id;
+    const d = id && !getRecord(id)?.deleted && getRecord(id)?.data;
+    if (d && d.game === game && Date.now() - last.t < 7 * 864e5) {
+      const n = d.cards.filter(c => c.board !== 'maybe' && c.board !== 'side').reduce((t, c) => t + c.qty, 0);
+      out.push({ k: 'Keep building', title: d.name, sub: `${n} ${n === 1 ? 'card' : 'cards'}${d.format === 'commander' || d.commander ? ' of 100' : ''} · ${timeAgo(new Date(last.t).toISOString())}`, href: '#/build/' + encodeURIComponent(id), cta: 'Open builder', img: d.image, pct: d.commander ? Math.min(1, n / 100) : null, score: 200 });
+    }
+  } catch { /* nothing to resume */ }
   for (const { w, price } of priceAlerts()) {
-    if (g !== 'all' && w.game !== g) continue;
-    out.push({ kind: 'alert', tag: 'Price target hit', title: w.name, sub: `${money(price)} <span class="muted">· your target ${money(w.target)}</span>`, href: '#/card/' + encodeURIComponent(w.key), score: 100 });
+    if (w.game !== game) continue;
+    out.push({ k: 'Price target hit', title: w.name, sub: `${money(price)} · your target ${money(w.target)}`, href: '#/card/' + encodeURIComponent(w.key), cta: 'See card', img: card(w.key)?.image || w.image, score: 120 });
   }
-  for (const d of gameOn('pokemon') ? [] : decks()) {
-    if (g !== 'all' && d.game !== g) continue;
+  if (game === 'mtg') for (const d of decks()) {
+    if (d.game !== 'mtg' || out.some(o => o.title === d.name)) continue;
+    const n = d.cards.filter(c => c.board !== 'maybe' && c.board !== 'side').reduce((t, c) => t + c.qty, 0);
+    const cmd = d.format === 'commander' || d.cards.some(c => c.board === 'commander');
+    if (cmd && n < 100) { out.push({ k: 'Finish a deck', title: d.name, sub: `${100 - n} to go`, href: '#/deck/' + encodeURIComponent(d.id), cta: 'Finish it', img: d.image, pct: n / 100, score: 60 + n / 4 }); continue; }
     const cv = coverage(d);
     const miss = cv.total - cv.have;
-    if (!cv.total || !miss) continue;
-    out.push({ kind: 'deck', tag: 'Finish a deck', title: d.name, sub: `${miss} ${miss === 1 ? 'card' : 'cards'} to go${d.priced && showPrices() ? ` · ${money(cv.missingCost)}` : ''}`, pct: cv.pct, href: '#/deck/' + encodeURIComponent(d.id), score: 50 + cv.pct * 40 });
+    if (cv.total && miss && miss <= 15) out.push({ k: 'Almost built', title: d.name, sub: `${miss} ${miss === 1 ? 'card' : 'cards'} left to get`, href: '#/deck/' + encodeURIComponent(d.id), cta: 'See what’s missing', img: d.image, pct: cv.pct, score: 40 + cv.pct * 30 });
   }
   for (const t of tracked()) {
-    if (g !== 'all' && t.game !== g) continue;
+    if (t.game !== game) continue;
     const entry = state.setCache?.[t.key];
     if (!entry) continue;
     const pr = progress(entry, 'set');
     if (!pr.total || pr.have === pr.total) continue;
-    out.push({ kind: 'set', tag: 'Complete a set', title: entry.set.name, sub: `${pr.have} of ${pr.total} · ${pr.total - pr.have} to go`, pct: pr.pct, href: `#/set/${t.game}/${encodeURIComponent(t.setId)}`, score: 40 + pr.pct * 40 });
+    out.push({ k: 'Complete a set', title: entry.set.name, sub: `${pr.have} of ${pr.total} · ${pr.total - pr.have} to go`, href: `#/set/${t.game}/${encodeURIComponent(t.setId)}`, cta: 'Open set', img: entry.set.logo || entry.set.symbol, logo: true, pct: pr.pct, score: 45 + pr.pct * 40 });
   }
-  return out.sort((a, b) => b.score - a.score).slice(0, 8);
+  return out.sort((a, b) => b.score - a.score);
 }
 
-function deckRows(g) {
-  return decks().filter(d => g === 'all' || d.game === g)
-    .sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')).slice(0, 3)
-    .map(d => {
-      const cv = coverage(d);
-      return swipeRow(esc(d.id), `<a class="li" href="#/deck/${encodeURIComponent(d.id)}">
-        <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${d.game === 'mtg' ? 'MTG' : 'Pokémon'} · ${cv.have}/${cv.total} owned</div>
-        <div class="bar"><i style="width:${Math.round(cv.pct * 100)}%"></i></div></div>
-        <div class="v">${d.priced && cv.missingCost > 0 && showPrices() ? `<small>${money(cv.missingCost)} to finish</small>` : d.priced && cv.missingCost > 0 ? `<small>${cv.total - cv.have} to go</small>` : cv.total && cv.have === cv.total ? '<small>Complete</small>' : ''}</div></a>`);
-    });
+function heroHtml(n, empty) {
+  if (empty) return `<section class="hb-hero start">
+      <div class="hb-hero-body"><span class="hb-k">Start here</span><h2>Build your ${gameOn('pokemon') ? 'binder' : 'collection'}</h2>
+        <p>Scan your cards, import from another app, or search by name.</p>
+        <div class="hb-start">
+          <a class="btn primary" href="#/scan">${icon('scan')}Scan</a>
+          <button class="btn" id="hb-import">${icon('import')}Import</button>
+          <button class="btn" id="hb-add">${icon('search')}Search</button>
+        </div></div>
+    </section>`;
+  if (!n) return '';
+  return `<a class="hb-hero" href="${esc(n.href)}">
+      ${n.img && !n.logo ? `<div class="hb-art" style="background-image:url('${esc(n.img)}')"></div><img class="hb-card" src="${esc(n.img)}" alt="" loading="lazy">` : n.img ? `<img class="hb-logo" src="${esc(n.img)}" alt="">` : ''}
+      <div class="hb-hero-body"><span class="hb-k">${esc(n.k)}</span><h2>${esc(n.title)}</h2><p>${esc(n.sub)}</p>
+        ${n.pct != null ? `<span class="hb-bar"><i style="width:${Math.round(n.pct * 100)}%"></i></span>` : ''}
+        <span class="hb-cta">${esc(n.cta)} <b aria-hidden="true">›</b></span></div>
+    </a>`;
 }
 
-// What other players are building: top Commanders this week and the Pokémon meta.
+function draw() {
+  const game = activeGame();
+  const poke = game === 'pokemon';
+  const its = items().filter(i => i.game === game);
+  const empty = !its.length;
+  const count = its.reduce((t, i) => t + (i.qty || 1), 0);
+  const sets = new Set(its.map(i => i.setCode || i.set || '')).size;
+  const myDecks = decks().filter(d => d.game === game);
+  const complete = myDecks.filter(d => { const cv = coverage(d); return cv.total && cv.have === cv.total; }).length;
+  const tr = tracked().filter(t => t.game === game);
+  const best = tr.map(t => state.setCache?.[t.key]).filter(Boolean).map(e => progress(e, 'set')).sort((a, b) => b.pct - a.pct)[0];
+  const ws = wants().filter(w => w.game === game);
+  const alerts = priceAlerts().filter(a => a.w.game === game).length;
+  const next = nextUp(game);
+  const hour = new Date().getHours();
+  const hello = hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const name = (myProfile()?.name || '').trim().split(/\s+/)[0];
+  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+
+  const tile = (href, k, label, stat, sub = '', cls = '', badge = '') => `<a class="hb-tile ${cls}" href="${href}"${href.startsWith('#') ? '' : ' role="button"'}>
+      <span class="hb-ic">${icon(k)}</span>${badge ? `<span class="hb-badge">${badge}</span>` : ''}
+      <span class="hb-l">${label}</span><span class="hb-s">${stat}</span>${sub ? `<span class="hb-sub">${sub}</span>` : ''}</a>`;
+
+  root.innerHTML = `
+    <header class="hb-top"><div><div class="hb-date">${esc(today)}</div><h1 class="h-hello">${hello}${name ? `, ${esc(name)}` : ''}</h1></div></header>
+    ${searchBox('hs')}
+    ${heroHtml(next[0], empty)}
+    ${next.length > 1 ? `<div class="hb-also">${next.slice(1, 4).map(n => `<a href="${esc(n.href)}"><span class="hb-k">${esc(n.k)}</span><b>${esc(n.title)}</b><small>${esc(n.sub)}</small></a>`).join('')}</div>` : ''}
+
+    <nav class="hb-grid" aria-label="Toploader">
+      <a class="hb-tile hb-scan" href="#/scan"><span class="hb-ic">${icon('scan')}</span>
+        <span class="hb-l">Scan</span><span class="hb-sub">One card, a stack, or check a deck</span><span class="hb-go" aria-hidden="true">›</span></a>
+      ${tile('#/collection', 'collection', poke ? 'Binder' : 'Collection', count ? count.toLocaleString() : 'Empty', count ? `${sets} ${sets === 1 ? 'set' : 'sets'}` : 'Add your first cards')}
+      ${poke
+        ? tile('#/sets', 'sets', 'Sets', tr.length ? `${tr.length} tracking` : 'Browse', best ? `Best: ${Math.round(best.pct * 100)}% done` : 'Pick a set to complete')
+        : tile('#/decks', 'decks', 'Decks', myDecks.length ? String(myDecks.length) : 'None yet', myDecks.length ? `${complete} fully owned` : 'Build or import one')}
+      ${poke
+        ? tile('#/decks', 'decks', 'Decks', myDecks.length ? String(myDecks.length) : 'Meta', myDecks.length ? 'Your lists' : 'Top decks right now')
+        : tile('#/sets', 'sets', 'Sets', tr.length ? `${tr.length} tracking` : 'Browse', best ? `Best: ${Math.round(best.pct * 100)}% done` : 'Complete a set')}
+      ${tile('#/wishlist', 'want', 'Wishlist', ws.length ? String(ws.length) : 'None yet', alerts ? `${alerts} hit your price` : ws.length ? 'Cards you’re after' : 'Save cards you want', '', alerts ? String(alerts) : '')}
+      ${tile('#/friends', 'friends', 'Friends', myProfile() ? '<span id="hb-fr">…</span>' : 'Invite', myProfile() ? '<span id="hb-fr-sub">Trades and shared decks</span>' : 'See their binders and trade')}
+      ${tile('#/news', 'news', 'News', '<span id="hb-news">Today</span>', '<span id="hb-news-sub">Spoilers, sets and the meta</span>', 'hb-news')}
+      ${poke && !empty ? `<button class="hb-tile hb-wide" id="hb-value"><span class="hb-ic">${icon('value')}</span><span class="hb-l">Prices</span><span class="hb-s">${showPrices() ? money(portfolio().poke || 0, { cents: false }) : 'Market'}</span><span class="hb-sub">How your cards' prices moved</span></button>`
+        : ''}
+    </nav>
+
+    ${!poke ? `<h2 class="hb-h">Your decks <a class="small" href="#/decks">All</a></h2>
+      <div class="hb-decks">${[...myDecks].sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')).slice(0, 10).map(deckCard).join('')}
+        <button class="hb-deck add" id="hb-new"><span>+</span>New deck</button></div>` : ''}
+    ${poke && tr.length ? `<h2 class="hb-h">Your sets <a class="small" href="#/sets">All</a></h2><div class="hb-sets">${tr.map(setCard).join('')}</div>` : ''}
+    <div id="h-pop"></div>`;
+
+  wireSearch(root, 'hs', { onActive: a => { searching = a; } });
+  root.querySelector('#hb-import')?.addEventListener('click', async () => (await import('./import.js')).openImport());
+  root.querySelector('#hb-add')?.addEventListener('click', () => openSearch());
+  root.querySelector('#hb-value')?.addEventListener('click', openMarket);
+  const newDeck = async () => (await import('./decks.js')).openNewDeck();
+  root.querySelector('#hb-build')?.addEventListener('click', newDeck);
+  root.querySelector('#hb-new')?.addEventListener('click', newDeck);
+  fillLive(game);
+  drawPopular();
+}
+
+function deckCard(d) {
+  const n = d.cards.filter(c => c.board !== 'maybe' && c.board !== 'side').reduce((t, c) => t + c.qty, 0);
+  const cmd = d.format === 'commander' || d.cards.some(c => c.board === 'commander');
+  const cv = coverage(d);
+  const status = cmd && n < 100 ? `${n}/100` : cv.total && cv.have < cv.total ? `${cv.total - cv.have} to get` : 'Ready';
+  return `<a class="hb-deck" href="#/deck/${encodeURIComponent(d.id)}">
+    <span class="hb-deck-art">${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy">` : ''}</span>
+    <span class="hb-deck-meta"><b>${esc(d.name)}</b><small class="${status === 'Ready' ? 'ok' : ''}">${status === 'Ready' ? '✓ ' : ''}${esc(status)}</small></span></a>`;
+}
+function setCard(t) {
+  const e = state.setCache?.[t.key];
+  if (!e) return '';
+  const pr = progress(e, 'set');
+  return `<a class="hb-set" href="#/set/${t.game}/${encodeURIComponent(t.setId)}">
+    ${e.set.logo ? `<img src="${esc(e.set.logo)}" alt="" loading="lazy">` : `<b>${esc(e.set.name)}</b>`}
+    <span class="hb-ring" style="--p:${Math.round(pr.pct * 100)}%"><i>${Math.round(pr.pct * 100)}%</i></span>
+    <small>${pr.have}/${pr.total}</small></a>`;
+}
+
+// Numbers that need the network: friends and the newest headline.
+async function fillLive(game) {
+  if (myProfile()) friendsList().then(list => {
+    const el = root.querySelector('#hb-fr'); if (!el?.isConnected) return;
+    const fr = (list || []).filter(f => f.status === 'friends' || f.status === 'accepted').length;
+    const req = (list || []).filter(f => f.status === 'incoming').length;
+    el.textContent = fr ? String(fr) : 'Invite';
+    root.querySelector('#hb-fr-sub').textContent = req ? `${req} new request${req === 1 ? '' : 's'}` : fr ? 'Binders, trades, decks' : 'See their binders and trade';
+  }).catch(() => {});
+  if (workerEnabled()) getNews().then(list => {
+    const n = (list || []).find(x => x.game === game);
+    const el = root.querySelector('#hb-news'); if (!n || !el?.isConnected) return;
+    el.textContent = timeAgo(n.date);
+    root.querySelector('#hb-news-sub').textContent = n.title;
+  }).catch(() => {});
+}
+
+// What other players are building: top Commanders this week, or the Pokémon meta.
 async function drawPopular() {
-  const pop = root.querySelector('#h-pop'), meta = root.querySelector('#h-meta');
+  const pop = root.querySelector('#h-pop');
   if (!pop || !workerEnabled()) return;
-  const g = state.settings.homeGame || 'all';
-  const empty = !items().length;
   if (gameOn('mtg')) getHotCommanders('week').then(list => {
     if (!pop.isConnected || !list.length) return;
-    pop.innerHTML = `<h2>Popular Commanders <a class="small" href="#/decks">Browse decks</a></h2><div class="hrow snap">${list.slice(0, 12).map((c, i) => `<a class="mv" href="#/decks" data-slug="${esc(c.slug)}" data-name="${esc(c.name)}" data-img="${esc(c.image || '')}">
+    pop.innerHTML = `<h2 class="hb-h">Trending commanders <a class="small" href="#/decks">Browse</a></h2><div class="hrow snap hb-pop">${list.slice(0, 12).map((c, i) => `<a class="mv" href="#/decks" data-slug="${esc(c.slug)}" data-name="${esc(c.name)}" data-img="${esc(c.image || '')}">
       ${c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="">` : '<img alt="">'}
       <div class="t">${esc(c.name)}</div><div class="small muted">#${i + 1}${c.decks ? ' · ' + c.decks.toLocaleString() + ' decks' : ''}</div></a>`).join('')}</div>`;
     pop.onclick = async e => {
@@ -248,23 +225,38 @@ async function drawPopular() {
       (await import('./decks.js')).openAverageDeck(t.dataset.slug, t.dataset.name, t.dataset.img);
     };
   }).catch(() => {});
-  if (meta && gameOn('pokemon')) getPokemonMeta().then(list => {
-    if (!meta.isConnected || !list.length) return;
-    meta.innerHTML = `<h2>Top Pokémon decks <a class="small" href="#/decks">More</a></h2><div class="list">${list.slice(0, 5).map(d => `<a class="li" target="_blank" rel="noopener" href="${esc(d.url)}">
+  else getPokemonMeta().then(list => {
+    if (!pop.isConnected || !list.length) return;
+    pop.innerHTML = `<h2 class="hb-h">Top decks right now <a class="small" href="#/decks">More</a></h2><div class="list">${list.slice(0, 4).map(d => `<a class="li" target="_blank" rel="noopener" href="${esc(d.url)}">
       <div class="grow"><div class="t">${esc(d.name)}</div><div class="s">${esc(d.share || '')}</div></div><div class="v small">Lists ↗</div></a>`).join('')}</div>`;
   }).catch(() => {});
 }
 
-async function drawNews() {
-  const box = root.querySelector('#h-news');
-  if (!box || !workerEnabled()) return;
-  try {
-    const g = state.settings.homeGame || 'all';
-    const news = (await getNews()).filter(n => g === 'all' || n.game === g).slice(0, 4);
-    if (!news.length || !box.isConnected) return;
-    box.innerHTML = `<h2>News <a class="small" href="#/news">More</a></h2><div class="list">${news.map(n => `<a class="news-item" target="_blank" rel="noopener" href="${esc(n.url)}">
-      <div class="src">${esc(n.source)} · ${esc(timeAgo(n.date))}</div><div class="t">${esc(n.title)}</div></a>`).join('')}</div>`;
-  } catch { /* news is optional on Home */ }
+// Prices live behind their own tile: value over time, movers, most valuable.
+function openMarket() {
+  const m = modal('<div id="mk"></div>');
+  const el = m.el.querySelector('#mk');
+  const draw2 = () => {
+    const its = items().filter(i => i.game === 'pokemon');
+    const all = snaps();
+    const since = range ? new Date(Date.now() - range * 864e5).toISOString().slice(0, 10) : '';
+    const s = all.filter(x => x.day >= since);
+    const value = portfolio().poke || 0;
+    const startV = s.length > 1 ? s[0].poke ?? 0 : null;
+    const chg = startV != null ? value - startV : null;
+    const ranked = its.map(i => ({ i, unit: unitValue(i), move: cardMove(i) }));
+    const valuable = [...ranked].sort((a, b) => (b.unit ?? 0) - (a.unit ?? 0)).slice(0, 6);
+    const movers = ranked.filter(r => r.move && r.unit >= 0.5 && Math.abs(r.move.change) >= 0.005).sort((a, b) => Math.abs(b.move.change) - Math.abs(a.move.change)).slice(0, 10);
+    el.innerHTML = `<h3>Prices <button class="btn sm" data-close>Done</button></h3>
+      <div class="hm-value"><span class="small muted">Your binder is worth about</span><b class="mono">${money(value)}</b>${chg != null ? `<span class="small">${deltaHtml(chg, startV)}</span>` : ''}</div>
+      <div class="chart-wrap sm">${sparkline(s.map(x => ({ d: x.day, v: x.poke ?? 0 })), { w: 600, h: 90, holo: true })}</div>
+      <div class="ranges" id="mk-r">${RANGES.map(([d, l]) => `<button data-r="${d}" class="${d === range ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${movers.length ? `<h3 class="hm-h">Moving this week</h3><div class="hrow snap">${movers.map(moverCard).join('')}</div>` : ''}
+      ${valuable.length ? `<h3 class="hm-h">Most valuable</h3><div class="grid h-grid">${valuable.map(r => tile(r.i, r.unit, false, true)).join('')}</div>` : ''}
+      <p class="small muted" style="margin-top:12px">Pull down on Home to refresh prices.</p>`;
+  };
+  el.addEventListener('click', e => { const b = e.target.closest('#mk-r [data-r]'); if (b) { range = Number(b.dataset.r); draw2(); } if (e.target.closest('a[href^="#/card/"]')) m.close(); });
+  draw2();
 }
 
 function moverCard({ i, unit, move }) {
@@ -275,29 +267,10 @@ function moverCard({ i, unit, move }) {
     <div class="row"><span class="mono">${money(unit)}</span><span class="delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${pct(Math.abs(move.change)).replace('+', '')}</span></div></a>`;
 }
 
-export function tile(i, unit, picked = false) {
+export function tile(i, unit, picked = false, price = showPrices()) {
   return `<a class="tile${picked ? ' picked' : ''}" data-item="${esc(i.id || '')}" href="#/card/${encodeURIComponent(i.key)}">
     <div class="img">${i.image ? `<img loading="lazy" src="${esc(i.image)}" alt="${esc(i.name)}">` : ''}</div>
     ${i.qty > 1 ? `<span class="badge">×${i.qty}</span>` : ''}${i.grade ? `<span class="badge r">${esc(i.grade)}</span>` : ''}${i.trade ? '<span class="badge trade">Trade</span>' : ''}<span class="pick" aria-hidden="true"></span>
     <div class="meta"><div class="name">${esc(i.name)}</div><div class="set">${esc(i.set || '')} · #${esc(i.number || '')}</div>
-      ${showPrices() ? `<div class="price"><span>${money(unit)}</span></div>` : ''}</div></a>`;
-}
-
-
-function wireDeckSwipe() {
-  root.querySelectorAll('.h-decks').forEach(el => swipeToDelete(el, async id => (await import('./decks.js')).removeDeck(id)));
-}
-
-// Pokémon side: the sets you're completing, front and center.
-function setsHtml() {
-  const list = tracked().map(t => {
-    const entry = state.setCache?.[t.key];
-    if (!entry) return null;
-    const pr = progress(entry, 'set');
-    return { t, entry, pr };
-  }).filter(Boolean).sort((a, b) => b.pr.pct - a.pr.pct).slice(0, 4);
-  if (!list.length) return `<h2>Your sets</h2><a class="panel set-cta" href="#/sets"><b>Track a set</b><span class="small muted">See what you're missing from any set and fill your binder page by page.</span></a>`;
-  return `<h2>Your sets <a class="small" href="#/sets">All sets</a></h2><div class="list">${list.map(({ t, entry, pr }) => `<a class="li" href="#/set/${t.game}/${encodeURIComponent(t.setId)}">
-    <div class="grow"><div class="t">${esc(entry.set.name)}</div><div class="s">${pr.have} of ${pr.total} · ${pr.total - pr.have} to go</div>
-    <div class="bar"><i style="width:${Math.round(pr.pct * 100)}%"></i></div></div><div class="v mono">${Math.round(pr.pct * 100)}%</div></a>`).join('')}</div>`;
+      ${price ? `<div class="price"><span>${money(unit)}</span></div>` : ''}</div></a>`;
 }

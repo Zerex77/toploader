@@ -71,6 +71,7 @@ let lastHash = location.hash;
 
 // How deep each screen is: tabs at 0, a card or deck at 1, the deck builder at 2.
 const DEPTH = { card: 1, deck: 1, set: 1, shared: 1, friend: 1, build: 2 };
+let routeSeq = 0;
 let lastDepth = 0, lastShown = '', heroEl = null, noVT = false;
 const visibleEl = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.bottom > 0 && r.top < innerHeight; };
 // Tapping a card picture that links to its page: that picture becomes the page's big card.
@@ -112,8 +113,11 @@ async function route() {
   const dir = isBack || depth < lastDepth ? 'back' : depth > lastDepth ? 'forward' : 'swap';
   lastDepth = depth;
   const prevHash = lastShown; lastShown = location.hash;
+  const seq = ++routeSeq;
   const paint = async () => {
     const mod = await load();
+    // A newer navigation started while this screen was loading: let that one draw instead.
+    if (seq !== routeSeq) return;
     current = { name, mod };
     view.innerHTML = '';
     view.classList.remove('enter');
