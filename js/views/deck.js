@@ -564,12 +564,17 @@ function openBuildPlan() {
         <div class="list">${[...plan.buy].sort((a, b) => (b.price ?? 0) - (a.price ?? 0)).map(l => row(l.name, l.n, l.print?.image || l.info?.image, `<span class="v mono">${l.price != null ? money(l.price * l.n) : '—'}</span>`)).join('')}</div>
         <div class="row" style="gap:8px;margin-top:10px">
           <a class="btn primary grow" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(plan.buy, d.game))}">Buy on TCGplayer ↗</a>
-          <button class="btn grow" id="bp-want">♡ Add to wishlist</button></div>` : '<p class="small ok-text">Nothing to buy: you have every card.</p>'}
+          <button class="btn grow" id="bp-want">♡ Add to wishlist</button></div>
+        <button class="btn block ghost" id="bp-packs" style="margin-top:8px">Rather open packs? See which ones carry these</button>` : '<p class="small ok-text">Nothing to buy: you have every card.</p>'}
       ${plan.ready.length ? `<details class="more" style="margin-top:12px"><summary>Ready in your collection · ${plan.readyN}</summary><div class="list">${plan.ready.map(l => row(l.name, l.n, l.print?.image || l.info?.image)).join('')}</div></details>` : ''}
       <p class="small muted" style="margin-top:10px">Prices are the cheapest finish of each card at today's market price. Counts use every copy in your collection, any printing.</p>`;
   };
   el.addEventListener('change', e => { if (e.target.id === 'bp-others') { state.settings.buildUseOthers = e.target.checked; saveSettings(); drawPlan(); if (root?.isConnected) draw(); } });
   el.addEventListener('click', e => {
+    if (e.target.closest('#bp-packs')) {
+      const dk = deck(), plan = buildPlan(dk, { useOthers: state.settings.buildUseOthers !== false });
+      return import('../packs.js').then(mm => mm.openPacks({ game: dk.game, title: `Packs for ${dk.name}`, missing: plan.buy.map(l => ({ name: l.name, key: l.info?.key, price: l.price, image: l.print?.image || l.info?.image })) }));
+    }
     if (!e.target.closest('#bp-want')) return;
     const d = deck(), plan = buildPlan(d, { useOthers: state.settings.buildUseOthers !== false });
     wantMissing(d, plan.buy.map(l => ({ ...l, missing: l.n })));

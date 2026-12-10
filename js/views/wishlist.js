@@ -34,9 +34,15 @@ function draw() {
     <div id="w-out">${list.length ? `<div class="list">${list.map(row).join('')}</div>` : `<div class="empty"><b>Nothing on your wishlist</b>Tap ♡ Want on any card, or add a deck's missing cards.</div>`}</div>
     ${list.length ? `<div class="row wrap" style="margin-top:14px">
       ${['pokemon', 'mtg'].filter(g => list.some(x => x.w.game === g && !x.owned)).map(g => `<a class="btn" target="_blank" rel="noopener" href="${esc(tcgplayerMassEntry(list.filter(x => x.w.game === g && !x.owned).map(x => ({ name: x.w.name, qty: 1 })), g))}">Buy ${g === 'mtg' ? 'MTG' : 'Pokémon'} list ↗</a>`).join('')}
+      ${list.some(x => !x.owned) ? '<button class="btn" id="w-packs">Which packs?</button>' : ''}
       ${list.some(x => x.owned) ? '<button class="btn" id="w-clean">Remove ones you own</button>' : ''}</div>` : ''}`;
   root.querySelector('#w-game')?.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { game = b.dataset.g; draw(); } });
   root.querySelector('#w-notif')?.addEventListener('click', async () => { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Notifications on' : 'Notifications blocked'); draw(); });
+  root.querySelector('#w-packs')?.addEventListener('click', async () => {
+    const need = list.filter(x => !x.owned);
+    const g = need.some(x => x.w.game === 'mtg') && (game === 'mtg' || !need.some(x => x.w.game === 'pokemon')) ? 'mtg' : 'pokemon';
+    (await import('../packs.js')).openPacks({ game: g, title: 'Packs for your wishlist', missing: need.filter(x => x.w.game === g).map(x => ({ name: x.w.name, key: x.w.key, price: x.price, image: x.w.image, rarity: x.w.rarity, set: x.w.set })) });
+  });
   root.querySelector('#w-clean')?.addEventListener('click', async () => {
     const owned = list.filter(x => x.owned);
     const ids = owned.map(x => x.w.id);
