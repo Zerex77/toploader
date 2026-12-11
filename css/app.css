@@ -2193,3 +2193,11 @@ img.hb-art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -
 .pk-card i { display: grid; place-items: center; height: 100%; font-size: 8px; font-style: normal; text-align: center; padding: 2px; }
 .pk-more { align-self: center; font-size: 12px; color: var(--muted); padding: 0 6px; }
 .pk-singles { margin: 8px 0 0; }
+
+/* v3.35: sheets ride on top of the on-screen keyboard instead of being shoved up past the screen. */
+html.kb-open .modal-bg { top: var(--vv-top, 0); bottom: auto; height: var(--vv-h, 100%); transition: none; }
+html.kb-open .modal { max-height: calc(var(--vv-h, 100dvh) - 10px); padding-bottom: 12px; }
+html.kb-open .modal.builder-sheet { height: calc(var(--vv-h, 100dvh) - 10px); max-height: none; }
+.modal .grab, .modal > h3 { touch-action: none; }
+.modal .grab { position: relative; }
+.modal .grab::after { content: ''; position: absolute; inset: -14px -60px; } /* bigger grab target */

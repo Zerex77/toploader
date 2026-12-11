@@ -45,6 +45,31 @@ export function toast(msg, opts = {}) {
 
 // Bottom sheet (centered dialog on wide screens). Returns {el, close}; onClose fires once.
 // Swipe down on the handle or title to dismiss; Escape closes; focus stays inside and returns after.
+// Keep sheets inside the visible area while the on-screen keyboard is up. iOS doesn't shrink the
+// page for the keyboard; it slides the whole view up instead, which pushed sheet headers off-screen.
+// Pin the sheet backdrop to the visual viewport so the sheet sits right on top of the keyboard.
+let kbWatch = false;
+function watchKeyboard() {
+  if (kbWatch || !window.visualViewport) return;
+  kbWatch = true;
+  const vv = visualViewport, html = document.documentElement;
+  let raf = 0;
+  const sync = () => {
+    raf = 0;
+    const open = innerHeight - vv.height > 120;
+    html.classList.toggle('kb-open', open);
+    if (open) {
+      html.style.setProperty('--vv-top', vv.offsetTop + 'px');
+      html.style.setProperty('--vv-h', vv.height + 'px');
+    } else { html.style.removeProperty('--vv-top'); html.style.removeProperty('--vv-h'); }
+  };
+  const later = () => { if (!raf) raf = requestAnimationFrame(sync); };
+  vv.addEventListener('resize', later);
+  vv.addEventListener('scroll', later);
+  addEventListener('focusout', () => setTimeout(later, 60));
+  sync();
+}
+
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function modal(html, { onClose } = {}) {
   const root = $('#modal-root');
@@ -95,28 +120,59 @@ export function modal(html, { onClose } = {}) {
     const field = matchMedia('(hover: hover)').matches && sheet.querySelector('input:not([type=hidden]):not([type=file]),textarea');
     (field || sheet).focus({ preventScroll: true });
   });
-  // Swipe down to dismiss (from the handle/title, or anywhere when scrolled to the top).
-  let y0 = null, dy = 0;
-  sheet.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse' || innerWidth >= 720) return;
-    const onTop = e.target.closest('.grab, h3') || sheet.scrollTop <= 0;
-    if (!onTop || e.target.closest('input,textarea,select,.tray-strip,.curve,.dbox-stage,.pv-art')) return;
-    y0 = e.clientY; dy = 0;
-  });
-  sheet.addEventListener('pointermove', e => {
-    if (y0 == null) return;
-    dy = Math.max(0, e.clientY - y0);
-    if (dy > 4) { sheet.style.transition = 'none'; sheet.style.transform = `translateY(${dy}px)`; bg.style.setProperty('--dim', String(Math.max(0, 1 - dy / 400))); }
-  });
+  // Swipe down to dismiss: from the handle/title, or anywhere once the content is scrolled to the top.
+  // Touch events (not pointer events) so a tall, scrollable sheet can't steal the gesture: on iOS
+  // a pan inside a scroller cancels pointer events, which is why only short sheets used to close.
+  let t0 = null, dy = 0, live = false;
+  const scrolledDown = el => {
+    for (let n = el; n && n !== bg; n = n.parentElement) if (n.scrollTop > 0 && n.scrollHeight > n.clientHeight) return true;
+    return false;
+  };
+  sheet.addEventListener('touchstart', e => {
+    t0 = null; live = false; dy = 0;
+    if (innerWidth >= 720 || e.touches.length !== 1) return;
+    const tg = e.target;
+    if (tg.closest('input,textarea,select,.tray-strip,.curve,.dbox-stage,.pv-art')) return;
+    const handle = !!tg.closest('.grab, h3') && !tg.closest('button');
+    if (!handle && scrolledDown(tg)) return;
+    t0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, handle, tg };
+  }, { passive: true });
+  sheet.addEventListener('touchmove', e => {
+    if (!t0) return;
+    const ddx = e.touches[0].clientX - t0.x, ddy = e.touches[0].clientY - t0.y;
+    if (!live) {
+      if (Math.abs(ddx) > Math.abs(ddy) + 4) { t0 = null; return; } // sideways: let chip rows scroll
+      if (ddy < -4) { if (!t0.handle) t0 = null; return; }        // upward: normal scrolling
+      if (ddy < 8) return;
+      if (!t0.handle && scrolledDown(t0.tg)) { t0 = null; return; }
+      live = true;
+      document.activeElement?.blur?.();
+      sheet.style.transition = 'none';
+    }
+    e.preventDefault();
+    dy = Math.max(0, ddy - 8);
+    sheet.style.transform = `translateY(${dy}px)`;
+    bg.style.setProperty('--dim', String(Math.max(0, 1 - dy / 400)));
+  }, { passive: false });
   const end = () => {
-    if (y0 == null) return;
-    y0 = null;
+    const was = live; t0 = null; live = false;
+    if (!was) return;
     sheet.style.transition = '';
     if (dy > 110) { sheet.style.transform = 'translateY(100%)'; close(); }
     else { sheet.style.transform = ''; bg.style.removeProperty('--dim'); }
   };
-  sheet.addEventListener('pointerup', end);
-  sheet.addEventListener('pointercancel', end);
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', end);
+  // Search fields: the keyboard's Search key runs the search and puts the keyboard away,
+  // and starting to scroll the results puts it away too, so the list gets the whole screen.
+  sheet.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.matches?.('input[type=search], input[enterkeyhint=search]')) { e.preventDefault(); e.target.blur(); }
+  });
+  sheet.addEventListener('touchmove', e => {
+    const a = document.activeElement;
+    if (a && sheet.contains(a) && a.matches('input,textarea') && !e.target.closest('input,textarea')) a.blur();
+  }, { passive: true });
+  watchKeyboard();
   return { el: sheet, close };
 }
 
