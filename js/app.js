@@ -75,15 +75,41 @@ const DEPTH = { card: 1, deck: 1, set: 1, shared: 1, friend: 1, build: 2 };
 let routeSeq = 0;
 let lastDepth = 0, lastShown = '', heroEl = null, noVT = false;
 const visibleEl = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.bottom > 0 && r.top < innerHeight; };
-// Tapping a card picture that links to its page: that picture becomes the page's big card.
+// Tapping a card picture that links to its page: that picture flies up into the page's big card.
+// Done by hand (not the View Transitions API): on iOS that API drew the old and new screens on top
+// of each other mid-slide, which looked broken.
+let heroFrom = null;
 document.addEventListener('click', e => {
   const a = e.target.closest?.('a[href^="#/card/"]');
-  if (!a || !document.startViewTransition) return;
+  if (!a) return;
   const img = a.querySelector('img');
-  if (!img || !visibleEl(img) || img.closest('#d-art')) return;
-  document.querySelector('#d-art img')?.style.setProperty('view-transition-name', 'none');
-  img.style.viewTransitionName = 'hero'; heroEl = img;
+  if (!img || !visibleEl(img) || img.closest('#d-art') || reduced()) { heroFrom = null; return; }
+  heroFrom = { rect: img.getBoundingClientRect(), src: img.currentSrc || img.src, href: a.getAttribute('href'), t: Date.now() };
 }, true);
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function flyHero(view) {
+  const from = heroFrom; heroFrom = null;
+  if (!from || Date.now() - from.t > 3000 || location.hash !== from.href) return false;
+  const target = view.querySelector('#d-art img');
+  if (!target) return false;
+  const to = target.getBoundingClientRect();
+  if (to.width < 10 || to.height < 10) return false;
+  const ghost = document.createElement('img');
+  ghost.src = from.src; ghost.alt = ''; ghost.className = 'hero-ghost';
+  Object.assign(ghost.style, { left: to.left + 'px', top: to.top + 'px', width: to.width + 'px', height: to.height + 'px' });
+  const sx = from.rect.width / to.width, sy = from.rect.height / to.height;
+  const dx = from.rect.left - to.left, dy = from.rect.top - to.top;
+  document.body.appendChild(ghost);
+  target.style.visibility = 'hidden';
+  const anim = ghost.animate([
+    { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, borderRadius: '6px' },
+    { transform: 'none', borderRadius: getComputedStyle(target).borderRadius || '14px' },
+  ], { duration: 420, easing: 'cubic-bezier(.2, .85, .25, 1)' });
+  const done = () => { target.style.visibility = ''; ghost.remove(); };
+  anim.onfinish = done; anim.oncancel = done;
+  setTimeout(done, 900);
+  return true;
+}
 
 async function route() {
   const hash = location.hash.replace(/^#\/?/, '') || 'home';
@@ -126,31 +152,19 @@ async function route() {
     void view.offsetWidth;
     view.classList.add('entering');
     clearTimeout(route.t); route.t = setTimeout(() => view.classList.remove('entering'), 1200);
-    if (!vt) { view.classList.add('enter'); view.dataset.dir = dir; }
+    view.dataset.dir = dir;
+    view.classList.add('enter');
     riseIn(view);
     view.focus({ preventScroll: true });
     const y = isBack ? scrollMemory.get(location.hash) || 0 : 0;
     window.scrollTo(0, y);
     if (y) requestAnimationFrame(() => window.scrollTo(0, y));
-    // Coming back from a card: the card flies back into its tile.
-    if (vt && dir === 'back' && prevHash?.startsWith('#/card/')) {
-      const back = [...view.querySelectorAll('a[href^="#/card/"]')].find(x => x.getAttribute('href') === prevHash)?.querySelector('img');
-      if (back && visibleEl(back)) { back.style.viewTransitionName = 'hero'; heroEl = back; }
-    }
+    if (name === 'card' && flyHero(view)) view.dataset.dir = 'hero';
     document.title = (view.querySelector('h1')?.textContent?.trim() || 'Toploader') + (name === 'home' ? '' : ' · Toploader');
     if (mod.onPull) detachPull = pullToRefresh(view, () => mod.onPull());
   };
-  const vt = !!document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches && dir !== 'swap' && !noVT;
-  noVT = false;
   try {
-    if (vt) {
-      document.documentElement.dataset.nav = dir;
-      // A slow screen shouldn't freeze the old one: show whatever is ready after a moment.
-      const t = document.startViewTransition(() => Promise.race([paint(), new Promise(r => setTimeout(r, 320))]));
-      t.ready.catch(() => {});
-      t.finished.catch(() => {}).then(() => { if (heroEl) { heroEl.style.viewTransitionName = ''; heroEl = null; } delete document.documentElement.dataset.nav; });
-      await t.updateCallbackDone.catch(() => {});
-    } else await paint();
+    await paint();
   } catch (e) {
     console.error(e);
     view.innerHTML = `<div class="empty err"><b>This screen didn't load</b>${esc(e.message || '')}<br><button class="btn sm" id="r-retry" style="margin-top:12px">Try again</button></div>`;

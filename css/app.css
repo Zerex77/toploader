@@ -1873,10 +1873,6 @@ h2 a { font-size: 14px; color: var(--accent-text); }
 .eyebrow { color: var(--muted); }
 
 /* ---------- Page transitions ---------- */
-#view { view-transition-name: page; }
-.topbar { view-transition-name: topbar; }
-.tabbar { view-transition-name: tabbar; }
-#d-art img { view-transition-name: hero; }
 #d-art { cursor: zoom-in; }
 ::view-transition-group(*) { animation-duration: .42s; animation-timing-function: cubic-bezier(.2, .85, .25, 1); }
 ::view-transition-old(page), ::view-transition-new(page) { animation-duration: .42s; animation-timing-function: cubic-bezier(.2, .85, .25, 1); }
@@ -2201,3 +2197,11 @@ html.kb-open .modal.builder-sheet { height: calc(var(--vv-h, 100dvh) - 10px); ma
 .modal .grab, .modal > h3 { touch-action: none; }
 .modal .grab { position: relative; }
 .modal .grab::after { content: ''; position: absolute; inset: -14px -60px; } /* bigger grab target */
+
+/* v3.36: page changes no longer use view transitions (iOS drew old and new screens over each other).
+   Only the new screen moves; the old one is gone at once, so nothing ever overlaps. */
+#view.enter[data-dir="swap"] { animation: vt-fade .22s ease-out; }
+#view.enter[data-dir="hero"] { animation: vt-fade .3s ease-out; }
+#view.enter[data-dir="hero"] #d-art img { animation: none; }
+@keyframes vt-fade { from { opacity: 0; } }
+.hero-ghost { position: fixed; z-index: 60; object-fit: cover; transform-origin: 0 0; pointer-events: none; box-shadow: 0 18px 50px rgba(0,0,0,.45); will-change: transform; }
