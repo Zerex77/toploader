@@ -92,7 +92,13 @@ function flyHero(view) {
   if (!from || Date.now() - from.t > 3000 || location.hash !== from.href) return false;
   const target = view.querySelector('#d-art img');
   if (!target) return false;
+  // Hold the big card's shape even before its picture loads, so it can't change size mid-flight.
+  const ar = from.rect.width / from.rect.height;
+  target.style.aspectRatio = ar > .6 && ar < .8 ? String(ar) : '488 / 680';
+  // Measure where the card will finally sit, with the screen's own entrance motion paused.
+  view.classList.add('measuring');
   const to = target.getBoundingClientRect();
+  view.classList.remove('measuring');
   if (to.width < 10 || to.height < 10) return false;
   const ghost = document.createElement('img');
   ghost.src = from.src; ghost.alt = ''; ghost.className = 'hero-ghost';
@@ -152,14 +158,15 @@ async function route() {
     void view.offsetWidth;
     view.classList.add('entering');
     clearTimeout(route.t); route.t = setTimeout(() => view.classList.remove('entering'), 1200);
-    view.dataset.dir = dir;
+    const hero = name === 'card' && heroFrom && location.hash === heroFrom.href;
+    view.dataset.dir = hero ? 'hero' : dir;
     view.classList.add('enter');
     riseIn(view);
     view.focus({ preventScroll: true });
     const y = isBack ? scrollMemory.get(location.hash) || 0 : 0;
     window.scrollTo(0, y);
     if (y) requestAnimationFrame(() => window.scrollTo(0, y));
-    if (name === 'card' && flyHero(view)) view.dataset.dir = 'hero';
+    if (hero && !flyHero(view)) view.dataset.dir = dir;
     document.title = (view.querySelector('h1')?.textContent?.trim() || 'Toploader') + (name === 'home' ? '' : ' · Toploader');
     if (mod.onPull) detachPull = pullToRefresh(view, () => mod.onPull());
   };

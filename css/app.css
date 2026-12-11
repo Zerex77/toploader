@@ -2205,3 +2205,4 @@ html.kb-open .modal.builder-sheet { height: calc(var(--vv-h, 100dvh) - 10px); ma
 #view.enter[data-dir="hero"] #d-art img { animation: none; }
 @keyframes vt-fade { from { opacity: 0; } }
 .hero-ghost { position: fixed; z-index: 60; object-fit: cover; transform-origin: 0 0; pointer-events: none; box-shadow: 0 18px 50px rgba(0,0,0,.45); will-change: transform; }
+#view.measuring, #view.measuring * { animation: none !important; transition: none !important; }
