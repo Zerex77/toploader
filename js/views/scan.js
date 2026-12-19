@@ -23,6 +23,11 @@ let root, stream = null, game, busy = false;
 let timer = null, prevGray = null, stable = 0, lastShot = null, lastShotAt = 0, needChange = false, missStreak = 0;
 let absentTicks = 0, lastDet = null, steadyFrames = 0, noCardSteady = 0, lastCapture = null, lastRead = '', ro = null;
 let lockEntry = null, flashUntil = 0;
+// Pile mode reads cards in the background: the camera keeps catching new cards while earlier ones
+// are still being identified, so a fast hand or a feeder never waits on a slow read.
+const feed = { q: [], running: 0, seq: 0, wake: null, times: [], sawMotion: false };
+const FEED_MAX = 6;      // captures waiting or being read; past this the camera holds until it catches up
+const FEED_PAR = 2;      // reads at once (most of a read is waiting on the network)
 
 const autoOn = () => state.settings.autoScan !== false;
 // Deck check (#/scan/check/<deck id>): scan a real deck to compare it with the saved one. Uses pile
@@ -39,6 +44,7 @@ export async function render(el, param = '') {
   const checkDeck = checkId ? getRecord(checkId)?.data : null;
   if (checkId && !checkDeck) checkId = null;
   game = checkDeck?.game || activeGame();
+  { const s0 = session(); s0.items = s0.items.filter(i => !i.pending); }
   loadIndex(game).catch(() => {});
   document.body.classList.add('scanning');
   root.innerHTML = `
@@ -186,7 +192,8 @@ async function startCamera() {
     await v.play().catch(() => {});
     root.querySelector('#sc-shoot').disabled = false;
     hint();
-    timer = setInterval(tick, 260);
+    timer = setInterval(tick, 140);
+    keepAwake(true);
   } catch (e) {
     hint(e.name === 'NotAllowedError' ? 'Camera permission was denied. Allow it in your browser settings, or use a photo.' : 'Could not start the camera. Use a photo instead.');
   }
@@ -194,6 +201,7 @@ async function startCamera() {
 
 function stopCamera() {
   clearInterval(timer); timer = null;
+  keepAwake(false);
   stream?.getTracks().forEach(t => t.stop());
   stream = null;
 }
@@ -219,7 +227,9 @@ function resume() { prevGray = null; stable = 0; needChange = false; missStreak 
 // so a card is never counted twice but identical duplicates still are.
 function tick() {
   if (!root?.isConnected) return stopCamera();
-  if (!autoOn() || busy || analyze.paused || document.hidden || document.querySelector('.modal-bg, .coach')) return;
+  if (!autoOn() || (busy && !bulk()) || analyze.paused || document.hidden || document.querySelector('.modal-bg, .coach')) return;
+  if (!bulk() && (tick.n = (tick.n || 0) + 1) % 2) return; // one card at a time doesn't need the fast pace
+  if (bulk() && feed.q.length + feed.running >= FEED_MAX) { hint(`Catching up · ${feed.q.length + feed.running} reading`, true); return; }
   const v = root.querySelector('#sc-video');
   if (!v?.videoWidth) return;
   const box = root.querySelector('#sc-box'), frame = root.querySelector('#sc-frame');
@@ -234,7 +244,10 @@ function tick() {
     // Waiting for the next card: the old one has to leave (or move a lot) first.
     // A blink of the detector isn't a swap: the card must be gone for 2 checks, or the view must change a lot.
     absentTicks = found ? 0 : absentTicks + 1;
-    if (absentTicks >= 2 || frameDiff(s.gray, lastShot) >= 22) { needChange = false; absentTicks = 0; }
+    // A feeder pushes the next card straight in, with no empty moment: a burst of motion that then
+    // settles counts as a new card too (so two identical cards in a row are both counted).
+    if (moving >= 16) feed.sawMotion = true;
+    if (absentTicks >= 2 || frameDiff(s.gray, lastShot) >= 22 || (feed.sawMotion && moving < 8)) { needChange = false; absentTicks = 0; feed.sawMotion = false; }
     else if (missStreak > 0 && missStreak < 3 && Date.now() - lastShotAt > 1200) needChange = false; // keep retrying a card that wasn't read
     else return;
   }
@@ -249,7 +262,11 @@ function tick() {
     lastDet = null; steadyFrames = 0;
     frameColor('');
     noCardSteady = s.contrast >= 22 && moving < 6 ? noCardSteady + 1 : 0;
-    if (noCardSteady >= 4) { noCardSteady = 0; lastShot = s.gray; lastShotAt = Date.now(); needChange = true; analyze(s.big, { manual: false, frame: { src: snap(v), region } }); }
+    if (noCardSteady >= (bulk() ? 6 : 4)) {
+      noCardSteady = 0; lastShot = s.gray; lastShotAt = Date.now(); needChange = true; feed.sawMotion = false;
+      if (bulk()) { const sm = shrink(snap(v), region); enqueue(cropCard(v, box, frame), { src: sm.src, region: sm.region }, s); }
+      else analyze(s.big, { manual: false, frame: { src: snap(v), region } });
+    }
     else if (!busy) hint();
   }
 }
@@ -269,7 +286,8 @@ function capture(v, region, prefer, sample) {
   const det = findCard(src, region, { width: 280, prefer });
   const ok = det && det.score >= MIN_CARD_SCORE;
   const card = ok ? extractCard(src, det) : cropCard(v, root.querySelector('#sc-box'), root.querySelector('#sc-frame'));
-  lastShot = sample?.gray || lastShot; lastShotAt = Date.now(); needChange = true; steadyFrames = 0;
+  lastShot = sample?.gray || lastShot; lastShotAt = Date.now(); needChange = true; steadyFrames = 0; feed.sawMotion = false;
+  if (bulk()) { const sm = shrink(src, region, ok ? det : null); return enqueue(card, sm, sample); }
   analyze(card, { manual: false, frame: { src, region, guess: ok ? det : null } });
 }
 
@@ -285,12 +303,102 @@ function shoot() {
   analyze(ok ? extractCard(src, det) : cropCard(v, box, frame), { manual: true, frame: { src, region, guess: ok ? det : null } });
 }
 
+/* ---------- pile mode: background reading ---------- */
+
+// A smaller copy of the frame for the picture matcher (keeps memory low with several cards waiting).
+function shrink(src, region, det = null) {
+  const k = Math.min(1, 1440 / Math.max(src.width, src.height));
+  if (k >= 1) return { src, region, guess: det };
+  const c = document.createElement('canvas');
+  c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  const sc = r => ({ ...r, x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k });
+  const reg = sc(region);
+  return { src: c, region: reg, guess: det ? { ...det, region: { ...sc(det.region), scale: det.region.scale, ox: det.region.ox, oy: det.region.oy }, rect: sc(det.rect) } : null };
+}
+
+// A capture goes into the tray straight away (as a "reading" tile) and is identified in the background.
+function enqueue(card, frame, sample) {
+  const s = session();
+  const seq = ++feed.seq, id = 'p' + seq + '-' + Date.now().toString(36);
+  s.items.unshift({ id, key: null, card: null, qty: 1, conf: false, pending: true, shot: thumb(card), at: Date.now() });
+  drawTray();
+  navigator.vibrate?.(12);
+  const retry = feed.retry; feed.retry = false;
+  if (!retry) { feed.times.push(Date.now()); if (feed.times.length > 30) feed.times.shift(); }
+  feed.q.push({ id, seq, card, frame, game, lock: lockEntry, tries: retry ? 1 : 0, gray: sample?.gray || null });
+  hint(feed.q.length + feed.running > 1 ? `Got it · ${feed.q.length + feed.running} reading` : 'Got it · next card', true);
+  flashUntil = Date.now() + 700;
+  pump();
+}
+
+function pump() {
+  while (feed.running < FEED_PAR && feed.q.length) {
+    const job = feed.q.shift();
+    feed.running++;
+    readJob(job).finally(() => { feed.running--; pump(); if (!feed.running && !feed.q.length) feed.idle?.(); });
+  }
+}
+
+// Wait until every queued card has been read (before reviewing the pile).
+const drained = () => (feed.running || feed.q.length) ? new Promise(r => { const prev = feed.idle; feed.idle = () => { feed.idle = prev; prev?.(); r(); }; }) : Promise.resolve();
+
+async function readJob(job) {
+  let r = null;
+  try {
+    r = await identify(job.card, job.frame, job.game, job.lock);
+  } catch (e) { console.warn('pile read', e); }
+  const s = session();
+  const i = s.items.findIndex(x => x.id === job.id);
+  if (i < 0) return; // removed meanwhile
+  const log = (window.__scanLog ||= []);
+  log.push({ at: Date.now(), read: r ? readLineOf(r) : '?', found: r?.candidates.length || 0, sure: !!r?.confident, top: r?.candidates[0]?.key || null, bulk: true, by: r?.by || 'text', dist: r?.dist ?? null });
+  if (log.length > 40) log.shift();
+  if (!r || !r.candidates.length) {
+    // Card still sitting there and nothing newer captured: give it one more look.
+    if (!job.tries && feed.seq === job.seq && needChange && Date.now() - lastShotAt < 4000) {
+      s.items.splice(i, 1); drawTray();
+      needChange = false; feed.sawMotion = false; feed.retry = true;
+      return;
+    }
+    Object.assign(s.items[i], { pending: false, guess: r?.read?.name || '' });
+    save(); drawTray();
+    navigator.vibrate?.([40, 60, 40]);
+    hint("Couldn't read one · saved to fix later"); flashUntil = Date.now() + 1400;
+    return;
+  }
+  const c = r.candidates[0];
+  if (c.variants) cacheCard(c);
+  const finish = s.finishMode && (c.variants || []).some(v => v.finish === s.finishMode) ? s.finishMode : null;
+  const conf = !!r.confident;
+  // Same card as the one before it: stack them.
+  const prev = s.items[i + 1];
+  if (prev && !prev.pending && prev.key === c.key && (prev.finish || null) === finish && prev.conf === conf) { prev.qty++; prev.at = Date.now(); s.items.splice(i, 1); }
+  else Object.assign(s.items[i], { pending: false, key: c.key, card: slim(c), alts: r.candidates.slice(1, 8).map(slim), finish, conf, shot: undefined });
+  s.recent = [{ game: c.game, setId: c.game === 'mtg' ? (c.setCode || '').toLowerCase() : (c.setId || ''), name: c.set }, ...(s.recent || [])].slice(0, 6);
+  save(); drawTray();
+  if (!conf) navigator.vibrate?.([20, 40, 20]);
+  const p = priceOf({ card: c, finish: s.finishMode });
+  if (!feed.q.length) { hint(`${conf ? '+' : '? '}${c.name}${p != null ? ' · ' + money(p) : ''}`, true); flashUntil = Date.now() + 1200; }
+  suggestLock(c);
+}
+
+// Keep the screen on while scanning (a phone on a stand would otherwise dim and lock mid-pile).
+async function keepAwake(on) {
+  try {
+    if (on && !feed.wake && navigator.wakeLock) { feed.wake = await navigator.wakeLock.request('screen'); feed.wake.addEventListener?.('release', () => { feed.wake = null; }); }
+    else if (!on && feed.wake) { await feed.wake.release(); feed.wake = null; }
+  } catch { /* not supported or not allowed: fine */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && stream) keepAwake(true); });
+
 const readLineOf = r => game === 'pokemon'
   ? `${r.read.name || '?'}${r.read.number ? ` · #${r.read.number}${r.read.setTotal ? '/' + r.read.setTotal : ''}` : ''}`
   : `${r.read.name || '?'}${r.read.set ? ` · ${r.read.set}` : ''}${r.read.number ? ` #${r.read.number}` : ''}`;
 
 // Recognise: by picture first (fast, works through glare and on foils), text reading as the backup.
-async function identify(cardCanvas, frame) {
+async function identify(cardCanvas, frame, g = game, lock = lockEntry) {
+  const game = g, lockEntry = lock;
   let pic = null;
   if (frame && (game === 'mtg' || game === 'pokemon') && indexReady(game)) {
     pic = await recognizeByPicture(frame.src, frame.region, game, { guess: frame.guess }).catch(e => { console.warn('picture match', e); return null; });
@@ -444,18 +552,21 @@ function drawTray() {
   if (!bulk()) { box.innerHTML = ''; return; }
   const n = s.items.reduce((t, i) => t + i.qty, 0);
   const value = s.items.reduce((t, i) => t + (priceOf(i) ?? 0) * i.qty, 0);
-  const flagged = s.items.filter(i => !i.conf).length;
+  const flagged = s.items.filter(i => !i.conf && !i.pending).length;
+  const reading = s.items.filter(i => i.pending).length;
+  const recent = feed.times.filter(t => Date.now() - t < 60000);
+  const rate = recent.length >= 5 ? Math.round(recent.length / Math.max(10, (Date.now() - recent[0]) / 1000) * 60) : 0;
   const fm = s.finishMode;
   const finishBtn = game === 'mtg' ? ['foil', 'Foil'] : ['reverseHolofoil', 'Reverse'];
   box.innerHTML = `<div class="tray glass">
     <div class="tray-head">
-      <div><b class="mono">${n}</b> <span class="muted">card${n === 1 ? '' : 's'}</span> · <span class="mono">${money(value)}</span>${flagged ? ` · <span class="flag">${flagged} to check</span>` : ''}</div>
+      <div><b class="mono">${n}</b> <span class="muted">card${n === 1 ? '' : 's'}</span> · <span class="mono">${money(value)}</span>${flagged ? ` · <span class="flag">${flagged} to check</span>` : ''}${reading ? ` · <span class="muted">${reading} reading</span>` : ''}${rate ? ` · <span class="muted mono">${rate}/min</span>` : ''}</div>
       <span class="spacer"></span>
       <button class="chip ${fm ? 'on' : ''}" id="tr-fin" data-f="${finishBtn[0]}">${finishBtn[1]}</button>
       ${n ? (checkId ? `<button class="btn sm primary" id="tr-compare">Compare with deck</button>` : `<button class="btn sm primary" id="tr-done">Review &amp; add</button>`) : ''}
     </div>
     ${s.suggest ? `<button class="chip suggest" id="tr-suggest">Lock to ${esc(s.suggest.name)}? Faster for this pile</button>` : ''}
-    ${n ? `<div class="tray-strip">${s.items.slice(0, 40).map(i => `<button class="tr-item ${i.conf ? '' : 'warn'}" data-i="${i.id}">
+    ${n ? `<div class="tray-strip">${s.items.slice(0, 40).map(i => i.pending ? `<span class="tr-item pending" aria-label="Reading"><img src="${i.shot}" alt=""><span class="spin"></span></span>` : `<button class="tr-item ${i.conf ? '' : 'warn'}" data-i="${i.id}">
       ${i.card ? `<img src="${esc(i.card.image || '')}" alt="">` : `<img src="${i.shot}" alt="">`}
       ${i.qty > 1 ? `<span class="q">×${i.qty}</span>` : ''}${i.conf ? '' : '<span class="w">?</span>'}</button>`).join('')}</div>`
       : `<div class="small muted" style="padding:2px 2px 4px">${checkId ? 'Scanned cards collect here. When the whole deck is scanned, tap Compare with deck.' : 'Scanned cards collect here. Tap one to fix it; nothing is added until you review.'}</div>`}
@@ -464,8 +575,8 @@ function drawTray() {
 
 function onTrayClick(e) {
   const s = session();
-  if (e.target.closest('#tr-done')) return review();
-  if (e.target.closest('#tr-compare')) return compareWithDeck();
+  if (e.target.closest('#tr-done')) return afterReads(review);
+  if (e.target.closest('#tr-compare')) return afterReads(compareWithDeck);
   if (e.target.closest('#tr-fin')) {
     s.finishMode = s.finishMode ? null : e.target.closest('#tr-fin').dataset.f;
     save(); drawTray();
@@ -571,6 +682,12 @@ function editItem(it) {
 }
 
 // Review the whole pile, pick binder/condition, add everything at once.
+// Finish reading the last few cards before reviewing.
+async function afterReads(fn) {
+  if (feed.running || feed.q.length) { hint(`Finishing ${feed.running + feed.q.length} card${feed.running + feed.q.length === 1 ? '' : 's'}…`, true); await drained(); }
+  if (root?.isConnected) fn();
+}
+
 function review() {
   const s = session();
   const items = s.items;

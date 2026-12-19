@@ -335,11 +335,16 @@ export async function recognizeInSet(card, game, entry) {
 
 // Small grayscale thumbnail of the framed card: used to detect a steady, sharp card.
 export function frameSample(video, container, frame, w = 63, h = 88) {
-  const big = cropCard(video, container, frame);
-  const c = document.createElement('canvas');
+  // Straight from the video into a tiny canvas (this runs several times a second).
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const cw = container.clientWidth, ch = container.clientHeight;
+  const scale = Math.max(cw / vw, ch / vh);
+  const ox = (cw - vw * scale) / 2, oy = (ch - vh * scale) / 2;
+  const cr = container.getBoundingClientRect(), fr = frame.getBoundingClientRect();
+  const c = (frameSample.c ||= document.createElement('canvas'));
   c.width = w; c.height = h;
   const g = c.getContext('2d', { willReadFrequently: true });
-  g.drawImage(big, 0, 0, w, h);
+  g.drawImage(video, (fr.left - cr.left - ox) / scale, (fr.top - cr.top - oy) / scale, fr.width / scale, fr.height / scale, 0, 0, w, h);
   const d = g.getImageData(0, 0, w, h).data;
   const gray = new Uint8Array(w * h);
   let sum = 0;
@@ -352,7 +357,7 @@ export function frameSample(video, container, frame, w = 63, h = 88) {
     edge += Math.abs(4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - w] - gray[i + w]);
   }
   const n = (w - 2) * (h - 2);
-  return { gray, big, contrast: Math.sqrt(varSum / n), sharp: edge / n };
+  return { gray, get big() { return cropCard(video, container, frame); }, contrast: Math.sqrt(varSum / n), sharp: edge / n };
 }
 
 export function frameDiff(a, b) {
