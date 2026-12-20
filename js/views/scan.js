@@ -9,7 +9,7 @@ import { flash } from '../motion.js';
 import { esc, money, toast, modal, confirmBox, debounce, searchIcon } from '../ui.js';
 import { cropFromFile, recognize, recognizeInSet, getOcr, frameSample, frameDiff, cropCard, viewRegion, findCard, extractCard, MIN_CARD_SCORE } from '../scanner.js';
 import { openSearch, resultRow, binders } from './add.js';
-import { addItem, state, save, batch, defaultFinish, priceFor, cacheCard } from '../store.js';
+import { addItem, state, save, batch, defaultFinish, priceFor, cacheCard, showPrices } from '../store.js';
 import { setScanResult } from '../scanstate.js';
 import { loadSet, setDirectory, itemSetId } from '../sets.js';
 import { finishLabel } from '../api/cards.js';
@@ -704,15 +704,18 @@ function pickLock() {
 }
 
 // Fix one tray card: other printings, finish, quantity, remove.
-function editItem(it) {
+function editItem(it, back = null) {
   if (!it) return;
   const s = session();
+  // From the review list: come back to it when this sheet closes (or after a search pick).
+  let searching = false;
+  const onClose = () => { if (!searching) back?.(); };
   if (!it.card) {
     // A miss: search for it.
     const m = modal(`<h3>Couldn't read this one <button class="btn sm" data-close>Close</button></h3>
       <div class="row" style="gap:12px;align-items:flex-start"><img src="${it.shot}" alt="" style="width:110px;border-radius:6px">
-      <div class="grow"><button class="btn primary block" id="ed-find">Find card</button><button class="btn block danger" id="ed-del" style="margin-top:8px">Remove</button></div></div>`);
-    m.el.querySelector('#ed-find').onclick = () => { m.close(); openSearch({ game, initial: it.guess || '', title: 'Which card is it?', onPick: c => { Object.assign(it, { key: c.key, card: slim(c), conf: true }); cacheCard(c); save(); drawTray(); } }); };
+      <div class="grow"><button class="btn primary block" id="ed-find">Find card</button><button class="btn block danger" id="ed-del" style="margin-top:8px">Remove</button></div></div>`, { onClose });
+    m.el.querySelector('#ed-find').onclick = () => { searching = true; m.close(); openSearch({ game, initial: it.guess || '', title: 'Which card is it?', onPick: c => { Object.assign(it, { key: c.key, card: slim(c), conf: true }); cacheCard(c); save(); drawTray(); back?.(); } }); };
     m.el.querySelector('#ed-del').onclick = () => { s.items = s.items.filter(x => x !== it); save(); drawTray(); m.close(); };
     return;
   }
@@ -727,7 +730,7 @@ function editItem(it) {
         <div class="row" style="gap:8px"><button class="btn sm" id="ed-minus">−</button><b class="mono" id="ed-q">${it.qty}</b><button class="btn sm" id="ed-plus">+</button><span class="spacer"></span><button class="btn sm danger" id="ed-del">Remove</button></div>
       </div></div>
     ${(it.alts || []).length ? `<div class="eyebrow" style="margin:14px 0 4px">${it.conf ? 'Other printings' : 'Is it one of these?'}</div><div class="list">${it.alts.map((a, k) => `<div data-alt="${k}" style="cursor:pointer">${resultRow(a)}</div>`).join('')}</div>` : ''}
-    <button class="btn block" id="ed-search" style="margin-top:10px">Search for the right card</button>`);
+    <button class="btn block" id="ed-search" style="margin-top:10px">Search for the right card</button>`, { onClose });
   const done = () => { save(); drawTray(); };
   m.el.querySelector('#ed-fin').onchange = e => { it.finish = e.target.value; done(); };
   m.el.querySelector('#ed-minus').onclick = () => { it.qty = Math.max(1, it.qty - 1); m.el.querySelector('#ed-q').textContent = it.qty; done(); };
@@ -739,7 +742,7 @@ function editItem(it) {
     Object.assign(it, { key: a.key, card: a, conf: true, finish: null });
     done(); m.close();
   });
-  m.el.querySelector('#ed-search').onclick = () => { m.close(); openSearch({ game, initial: c.name, title: 'Find the right card', onPick: x => { cacheCard(x); Object.assign(it, { key: x.key, card: slim(x), conf: true, finish: null }); done(); } }); };
+  m.el.querySelector('#ed-search').onclick = () => { searching = true; m.close(); openSearch({ game, initial: c.name, title: 'Find the right card', onPick: x => { cacheCard(x); Object.assign(it, { key: x.key, card: slim(x), conf: true, finish: null }); done(); back?.(); } }); };
   if (!it.conf) { it.conf = true; done(); } // opened = checked
 }
 
@@ -752,32 +755,77 @@ async function afterReads(fn) {
 
 function review() {
   const s = session();
-  const items = s.items;
-  const missing = items.filter(i => !i.card);
-  const ok = items.filter(i => i.card);
-  const n = ok.reduce((t, i) => t + i.qty, 0);
-  const value = ok.reduce((t, i) => t + (priceOf(i) ?? 0) * i.qty, 0);
   const bs = binders();
-  const m = modal(`<h3>Add ${n} card${n === 1 ? '' : 's'} <button class="btn sm" data-close>Back</button></h3>
-    <p class="mono" style="margin:-6px 0 12px">${money(value)}</p>
-    ${missing.length ? `<p class="small" style="color:var(--down);margin:0 0 10px">${missing.length} couldn't be read. Tap them in the tray to fix, or they'll be skipped.</p>` : ''}
+  const m = modal(`<h3><span id="rv-title"></span> <button class="btn sm" data-close>Back</button></h3>
+    <p class="mono" id="rv-value" style="margin:-6px 0 12px"></p>
+    <p class="small" id="rv-miss" style="color:var(--down);margin:0 0 10px" hidden></p>
     <label class="field"><span>Binder</span><input class="input" id="rv-binder" list="rv-bl" placeholder="No binder" value="${esc(s.binder || '')}"><datalist id="rv-bl">${bs.map(b => `<option value="${esc(b)}">`).join('')}</datalist></label>
     <label class="field"><span>Condition</span><select class="input" id="rv-cond">${['NM', 'LP', 'MP', 'HP', 'DMG'].map(c => `<option ${c === (s.condition || 'NM') ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-    <div class="list" style="max-height:38vh;overflow:auto">${ok.map(i => `<div class="li"><img class="thumb" src="${esc(i.card.image || '')}" alt=""><div class="grow"><div class="t">${i.qty > 1 ? `<span class="mono">${i.qty}×</span> ` : ''}${esc(i.card.name)}</div><div class="s">${esc(i.card.set || '')} · #${esc(i.card.number || '')} · ${esc(finishLabel(i.card.game, i.finish || defaultFinish(i.card)))}</div></div><div class="v">${money(priceOf(i))}</div></div>`).join('')}</div>
-    <button class="btn primary block" id="rv-add" style="margin-top:12px" ${n ? '' : 'disabled'}>Add ${n} to collection</button>
+    <p class="small muted" style="margin:0 0 6px">Tap a card to fix it. Use − to drop a double scan.</p>
+    <div class="list rv-list" id="rv-list" style="max-height:38vh;overflow:auto"></div>
+    <button class="btn primary block" id="rv-add" style="margin-top:12px"></button>
     <button class="btn block" id="rv-clear" style="margin-top:6px">Clear tray</button>`);
+  const keep = () => { s.binder = m.el.querySelector('#rv-binder').value.trim(); s.condition = m.el.querySelector('#rv-cond').value; };
+  const draw = () => {
+    const ok = s.items.filter(i => i.card), missing = s.items.filter(i => !i.card);
+    const n = ok.reduce((t, i) => t + i.qty, 0);
+    const value = ok.reduce((t, i) => t + (priceOf(i) ?? 0) * i.qty, 0);
+    // The same printing in more than one spot (or ×2+) is worth a second look: maybe a double scan.
+    const seen = {};
+    for (const i of ok) seen[i.key + '|' + (i.finish || '')] = (seen[i.key + '|' + (i.finish || '')] || 0) + i.qty;
+    m.el.querySelector('#rv-title').textContent = `Add ${n} card${n === 1 ? '' : 's'}`;
+    m.el.querySelector('#rv-value').textContent = showPrices() ? money(value) : '';
+    m.el.querySelector('#rv-value').hidden = !showPrices();
+    const miss = m.el.querySelector('#rv-miss');
+    miss.hidden = !missing.length;
+    miss.innerHTML = missing.length ? `${missing.length} couldn't be read. <button class="linkbtn" id="rv-fixmiss">Fix them</button> or they'll be skipped.` : '';
+    m.el.querySelector('#rv-list').innerHTML = ok.map(i => {
+      const dup = seen[i.key + '|' + (i.finish || '')] > 1;
+      return `<div class="li rv-row" data-rv="${i.id}">
+        <button class="rv-open" data-open="${i.id}" aria-label="Fix ${esc(i.card.name)}"><img class="thumb" src="${esc(i.card.image || '')}" alt="">
+          <div class="grow"><div class="t">${esc(i.card.name)}</div>
+          ${!i.conf || dup ? `<div class="rv-tags">${i.conf ? '' : '<span class="rv-chip warn">check</span>'}${dup ? '<span class="rv-chip">scanned twice?</span>' : ''}</div>` : ''}
+          <div class="s">${esc(i.card.set || '')} · #${esc(i.card.number || '')} · ${esc(finishLabel(i.card.game, i.finish || defaultFinish(i.card)))}${showPrices() && priceOf(i) != null ? ' · ' + money(priceOf(i)) : ''}</div></div></button>
+        <div class="rv-step"><button data-dec="${i.id}" aria-label="${i.qty > 1 ? 'One fewer' : 'Remove'}">${i.qty > 1 ? '−' : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>'}</button><b class="mono">${i.qty}</b><button data-inc="${i.id}" aria-label="One more">+</button></div>
+      </div>`;
+    }).join('') || '<p class="small muted" style="padding:14px">Nothing left to add.</p>';
+    const add = m.el.querySelector('#rv-add');
+    add.textContent = `Add ${n} to collection`; add.disabled = !n;
+  };
+  draw();
+  const find = id => s.items.find(x => x.id === id);
+  m.el.querySelector('#rv-list').addEventListener('click', e => {
+    const dec = e.target.closest('[data-dec]'), inc = e.target.closest('[data-inc]'), open = e.target.closest('[data-open]');
+    if (inc) { const it = find(inc.dataset.inc); if (it) { it.qty++; save(); drawTray(); draw(); } return; }
+    if (dec) {
+      const it = find(dec.dataset.dec); if (!it) return;
+      if (it.qty > 1) { it.qty--; save(); drawTray(); draw(); return; }
+      const at = s.items.indexOf(it);
+      s.items.splice(at, 1); save(); drawTray(); draw();
+      toast(`Removed ${it.card.name}`, { ms: 4000, action: { label: 'Undo', run: () => { s.items.splice(Math.min(at, s.items.length), 0, it); save(); drawTray(); if (m.el.isConnected) draw(); } } });
+      return;
+    }
+    if (open) { const it = find(open.dataset.open); if (!it) return; keep(); m.close(); editItem(it, () => review()); }
+  });
+  m.el.addEventListener('click', e => {
+    if (!e.target.closest('#rv-fixmiss')) return;
+    const it = s.items.find(i => !i.card); if (!it) return;
+    keep(); m.close(); editItem(it, () => review());
+  });
   m.el.querySelector('#rv-add').onclick = () => {
-    const binder = m.el.querySelector('#rv-binder').value.trim();
-    const condition = m.el.querySelector('#rv-cond').value;
-    s.binder = binder; s.condition = condition;
+    keep();
+    const ok = s.items.filter(i => i.card), missing = s.items.filter(i => !i.card);
+    const n = ok.reduce((t, i) => t + i.qty, 0);
+    const { binder, condition } = s;
     batch(() => { for (const i of ok) addItem(i.card, { qty: i.qty, finish: i.finish || defaultFinish(i.card), condition, binder }); });
     s.items = missing;
     save(); drawTray(); m.close();
-    toast(`Added ${n} cards · ${money(value)}`, 3000);
+    toast(`Added ${n} card${n === 1 ? '' : 's'}`, 3000);
   };
   m.el.querySelector('#rv-clear').onclick = async () => {
+    const len = s.items.length;
     m.close();
-    if (await confirmBox(`Clear ${items.length} scanned card${items.length === 1 ? '' : 's'} without adding them?`, 'Clear')) { s.items = []; save(); drawTray(); }
+    if (await confirmBox(`Clear ${len} scanned card${len === 1 ? '' : 's'} without adding them?`, 'Clear')) { s.items = []; save(); drawTray(); }
   };
 }
 

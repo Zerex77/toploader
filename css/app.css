@@ -2216,3 +2216,19 @@ html.kb-open .modal.builder-sheet { height: calc(var(--vv-h, 100dvh) - 10px); ma
 /* v3.39: the scanner shows the camera's whole picture (nothing cut off at the sides). */
 .scanner video { object-fit: contain; background: #000; }
 .scan-top .lens-btn { width: auto; min-width: 44px; padding: 0 12px; font: 600 14px/1 var(--mono, ui-monospace); color: var(--text); }
+
+/* v3.40: editable scan review list */
+.rv-row { display: flex; align-items: center; gap: 8px; padding-right: 6px; }
+.rv-open { all: unset; display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer; padding: 8px 0 8px 10px; -webkit-tap-highlight-color: transparent; }
+.rv-open .grow { min-width: 0; }
+.rv-open .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-open:active { opacity: .6; }
+.rv-chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 99px; background: color-mix(in srgb, var(--accent, #d7a22a) 22%, transparent); color: var(--accent, #d7a22a); vertical-align: 2px; }
+.rv-chip.warn { background: color-mix(in srgb, var(--down, #e5675c) 22%, transparent); color: var(--down, #e5675c); }
+.rv-step { display: flex; align-items: center; gap: 2px; background: var(--surface, rgba(255,255,255,.06)); border-radius: 99px; padding: 3px; flex: none; }
+.rv-step button { all: unset; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; font: 600 18px/1 system-ui; color: var(--text); cursor: pointer; }
+.rv-step button:active { background: rgba(255,255,255,.12); }
+.rv-step b { min-width: 18px; text-align: center; font-size: 14px; }
+.linkbtn { all: unset; text-decoration: underline; cursor: pointer; font-weight: 600; }
+.rv-tags { display: flex; gap: 4px; margin: 3px 0 1px; }
+.rv-open .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
