@@ -2212,3 +2212,7 @@ html.kb-open .modal.builder-sheet { height: calc(var(--vv-h, 100dvh) - 10px); ma
 .tr-item.pending img { filter: saturate(.4) brightness(.8); }
 .tr-item.pending .spin { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* v3.39: the scanner shows the camera's whole picture (nothing cut off at the sides). */
+.scanner video { object-fit: contain; background: #000; }
+.scan-top .lens-btn { width: auto; min-width: 44px; padding: 0 12px; font: 600 14px/1 var(--mono, ui-monospace); color: var(--text); }

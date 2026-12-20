@@ -49,11 +49,15 @@ function ocr(canvas, { digits = false, psm } = {}) {
   return job;
 }
 
-// Map the on-screen card frame to video pixels (video uses object-fit: cover).
+// How the video is drawn in its box: 'contain' shows the camera's whole picture (the scanner's default),
+// 'cover' fills the box by cutting the sides off.
+export const fitScale = (video, cw, ch) => (video.dataset.fit === 'cover' ? Math.max : Math.min)(cw / video.videoWidth, ch / video.videoHeight);
+
+// Map the on-screen card frame to video pixels.
 export function cropCard(video, container, frame) {
   const vw = video.videoWidth, vh = video.videoHeight;
   const cw = container.clientWidth, ch = container.clientHeight;
-  const scale = Math.max(cw / vw, ch / vh);
+  const scale = fitScale(video, cw, ch);
   const ox = (cw - vw * scale) / 2, oy = (ch - vh * scale) / 2;
   const cr = container.getBoundingClientRect(), fr = frame.getBoundingClientRect();
   const sx = (fr.left - cr.left - ox) / scale, sy = (fr.top - cr.top - oy) / scale;
@@ -69,7 +73,7 @@ export function cropCard(video, container, frame) {
 export function viewRegion(video, container, frame) {
   const vw = video.videoWidth, vh = video.videoHeight;
   const cw = container.clientWidth, ch = container.clientHeight;
-  const scale = Math.max(cw / vw, ch / vh);
+  const scale = fitScale(video, cw, ch);
   const ox = (cw - vw * scale) / 2, oy = (ch - vh * scale) / 2;
   const x0 = Math.max(0, -ox / scale), y0 = Math.max(0, -oy / scale);
   const region = { x: x0, y: y0, w: Math.min(vw, (cw - ox) / scale) - x0, h: Math.min(vh, (ch - oy) / scale) - y0, scale, ox, oy };
@@ -83,7 +87,7 @@ export function viewRegion(video, container, frame) {
 export function videoRegion(video, container, frame, pad = 0.14) {
   const vw = video.videoWidth, vh = video.videoHeight;
   const cw = container.clientWidth, ch = container.clientHeight;
-  const scale = Math.max(cw / vw, ch / vh);
+  const scale = fitScale(video, cw, ch);
   const ox = (cw - vw * scale) / 2, oy = (ch - vh * scale) / 2;
   const cr = container.getBoundingClientRect(), fr = frame.getBoundingClientRect();
   let x = (fr.left - cr.left - ox) / scale, y = (fr.top - cr.top - oy) / scale;
@@ -338,7 +342,7 @@ export function frameSample(video, container, frame, w = 63, h = 88) {
   // Straight from the video into a tiny canvas (this runs several times a second).
   const vw = video.videoWidth, vh = video.videoHeight;
   const cw = container.clientWidth, ch = container.clientHeight;
-  const scale = Math.max(cw / vw, ch / vh);
+  const scale = fitScale(video, cw, ch);
   const ox = (cw - vw * scale) / 2, oy = (ch - vh * scale) / 2;
   const cr = container.getBoundingClientRect(), fr = frame.getBoundingClientRect();
   const c = (frameSample.c ||= document.createElement('canvas'));

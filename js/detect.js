@@ -160,7 +160,7 @@ function detectRect(d, W, H, n = 12, pref = null, keep = 1) {
   };
   const margin = Math.max(2, W * 0.02);
   let best = null;
-  const top = [];
+  const top = [], outer = [];
   for (let a = 0; a < cp.length; a++) for (let b = a + 1; b < cp.length; b++) {
     const L = cp[a], Rr = cp[b], cw = Rr - L;
     if (cw < W * 0.3 || L < margin || Rr > W - margin) continue;
@@ -191,6 +191,7 @@ function detectRect(d, W, H, n = 12, pref = null, keep = 1) {
         score += 0.25 * (ix * iy) / (cw * chh);
       }
       if (!best || score > best.score) best = { score, rect: { L, T, R: Rr, B: Bb } };
+      if (asp > ASPECT - 0.035 && asp < ASPECT + 0.035) outer.push({ score, L, T, R: Rr, B: Bb });
       if (keep > 1) {
         top.push({ score, rect: { L, T, R: Rr, B: Bb } });
         if (top.length > keep * 4) { top.sort((p, q) => q.score - p.score); top.length = keep * 2; }
@@ -207,6 +208,21 @@ function detectRect(d, W, H, n = 12, pref = null, keep = 1) {
       if (out.length >= keep) break;
     }
     return out;
+  }
+  // The art box and text box are card-ish rectangles inside the card and can score about as well as
+  // the card's own edge. If a card-shaped rectangle wraps the winner and scores nearly as well, it's
+  // the real card: take the biggest such one.
+  if (best) {
+    const b = best.rect, tol = W * 0.015, area = (b.R - b.L) * (b.B - b.T);
+    let pick = null;
+    for (const o of outer) {
+      if (o.score < best.score - 0.15) continue;
+      if (o.L > b.L + tol || o.T > b.T + tol || o.R < b.R - tol || o.B < b.B - tol) continue;
+      const a = (o.R - o.L) * (o.B - o.T);
+      if (a < area * 1.15) continue;
+      if (!pick || a > pick.a) pick = { a, o };
+    }
+    if (pick) best = { score: Math.max(best.score, pick.o.score), rect: { L: pick.o.L, T: pick.o.T, R: pick.o.R, B: pick.o.B } };
   }
   return best;
 }

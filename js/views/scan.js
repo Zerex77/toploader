@@ -61,6 +61,7 @@ export async function render(el, param = '') {
         <a class="icon-btn" href="#/home" aria-label="Close scanner"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
         <div class="seg glass" id="sc-game"><button data-g="pokemon" class="${game === 'pokemon' ? 'on' : ''}">Pokémon</button><button data-g="mtg" class="${game === 'mtg' ? 'on' : ''}">MTG</button></div>
         <div class="row" style="gap:8px">
+          <button class="icon-btn lens-btn" id="sc-lens" hidden aria-label="Camera zoom" title="Camera zoom">1×</button>
           <label class="icon-btn" aria-label="Scan from a photo" title="Scan from a photo"><input type="file" accept="image/*" id="sc-file" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><circle cx="12" cy="12" r="3.5"/></svg></label>
           <button class="icon-btn" id="sc-help" aria-label="How scanning works" title="How scanning works"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.5"/></svg></button>
         </div>
@@ -96,6 +97,7 @@ export async function render(el, param = '') {
   };
   root.querySelector('#sc-lock').onclick = pickLock;
   root.querySelector('#sc-help').onclick = () => coach();
+  root.querySelector('#sc-lens').onclick = nextLens;
   root.querySelector('#sc-shoot').onclick = () => shoot();
   root.querySelector('#sc-file').onchange = async e => {
     const f = e.target.files[0]; e.target.value = '';
@@ -138,9 +140,19 @@ function layoutFrame() {
   const bottom = dock.offsetTop - 14;
   const availH = Math.max(160, bottom - top), availW = W - 48;
   let h = Math.min(availH, availW * 88 / 63), w = h * 63 / 88;
+  // Keep the guide inside the camera picture (it no longer fills the whole screen).
+  const v = root.querySelector('#sc-video');
+  if (v?.videoWidth) {
+    const k = Math.min(W / v.videoWidth, H / v.videoHeight), vh = v.videoHeight * k, vt = (H - vh) / 2;
+    const t2 = Math.max(top, vt + 8), b2 = Math.min(bottom, vt + vh - 8);
+    if (b2 - t2 > 160 && b2 - t2 < availH) { const hh = Math.min(h, b2 - t2); h = hh; w = h * 63 / 88; return place(w, h, t2 + (b2 - t2 - h) / 2); }
+  }
+  return place(w, h, top + (availH - h) / 2);
+  function place(w, h, y) {
   const f = root.querySelector('#sc-frame');
   f.style.width = `${Math.round(w)}px`; f.style.height = `${Math.round(h)}px`;
-  f.style.left = `${Math.round((W - w) / 2)}px`; f.style.top = `${Math.round(top + (availH - h) / 2)}px`;
+  f.style.left = `${Math.round((W - w) / 2)}px`; f.style.top = `${Math.round(y)}px`;
+  }
 }
 
 // Outline the card where it was found on screen.
@@ -186,10 +198,15 @@ function drawOpts() {
 async function startCamera() {
   if (!navigator.mediaDevices?.getUserMedia) { hint('Camera not available here. Use a photo instead.'); return; }
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 }, focusMode: 'continuous' }, audio: false });
+    const want = lens.opts.find(o => o.label === state.settings.scanLens) || null;
+    stream = await openStream(want);
     const v = root.querySelector('#sc-video');
+    v.dataset.fit = 'contain';
     v.srcObject = stream;
     await v.play().catch(() => {});
+    v.onloadedmetadata = () => layoutFrame();
+    layoutFrame();
+    await setupLenses(want);
     root.querySelector('#sc-shoot').disabled = false;
     hint();
     timer = setInterval(tick, 140);
@@ -197,6 +214,50 @@ async function startCamera() {
   } catch (e) {
     hint(e.name === 'NotAllowedError' ? 'Camera permission was denied. Allow it in your browser settings, or use a photo.' : 'Could not start the camera. Use a photo instead.');
   }
+}
+
+/* ---------- lenses & zoom ---------- */
+// A phone on a stand sits close to the card. Showing the camera's whole picture helps, and on
+// iPhones with an ultra-wide lens "0.5×" fits a close card fully (Pro models also focus closer on it).
+const lens = { opts: [], i: 0 };
+async function openStream(opt) {
+  const base = { width: { ideal: 1920 }, height: { ideal: 1440 }, focusMode: 'continuous' };
+  const video = opt?.id ? { ...base, deviceId: { exact: opt.id } } : { ...base, facingMode: { ideal: 'environment' } };
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ video, audio: false }); }
+  catch (e) { if (!opt?.id) throw e; st = await navigator.mediaDevices.getUserMedia({ video: { ...base, facingMode: { ideal: 'environment' } }, audio: false }); }
+  const tr = st.getVideoTracks()[0];
+  const caps = tr?.getCapabilities?.() || {};
+  if (caps.zoom) {
+    const z = Math.min(caps.zoom.max, Math.max(caps.zoom.min, opt?.zoom || 1));
+    await tr.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {});
+  }
+  return st;
+}
+async function setupLenses(current) {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.label);
+    const back = devs.filter(d => !/front|user|facetime/i.test(d.label));
+    const uw = back.find(d => /ultra ?wide/i.test(d.label));
+    const main = back.find(d => /^back camera$/i.test(d.label.trim())) || back.find(d => !/ultra|tele|dual|triple/i.test(d.label));
+    const caps = stream?.getVideoTracks()[0]?.getCapabilities?.() || {};
+    const opts = [];
+    if (uw) opts.push({ label: '0.5×', id: uw.deviceId });
+    opts.push({ label: '1×', id: main?.deviceId || null });
+    if (caps.zoom && caps.zoom.max >= 2 && (!current || current.label !== '0.5×')) opts.push({ label: '2×', id: main?.deviceId || null, zoom: 2 });
+    else if (lens.opts.some(o => o.label === '2×')) opts.push(lens.opts.find(o => o.label === '2×'));
+    lens.opts = opts;
+    lens.i = Math.max(0, opts.findIndex(o => o.label === (current?.label || '1×')));
+  } catch { lens.opts = []; }
+  const b = root?.querySelector('#sc-lens');
+  if (b) { b.hidden = lens.opts.length < 2; b.textContent = lens.opts[lens.i]?.label || '1×'; }
+}
+async function nextLens() {
+  if (lens.opts.length < 2) return;
+  const opt = lens.opts[(lens.i + 1) % lens.opts.length];
+  state.settings.scanLens = opt.label; save();
+  stopCamera();
+  await startCamera();
 }
 
 function stopCamera() {
@@ -247,7 +308,7 @@ function tick() {
     // A feeder pushes the next card straight in, with no empty moment: a burst of motion that then
     // settles counts as a new card too (so two identical cards in a row are both counted).
     if (moving >= 16) feed.sawMotion = true;
-    if (absentTicks >= 2 || frameDiff(s.gray, lastShot) >= 22 || (feed.sawMotion && moving < 8)) { needChange = false; absentTicks = 0; feed.sawMotion = false; }
+    if (absentTicks >= 2 || frameDiff(s.gray, lastShot) >= 22 || (feed.sawMotion && moving < 8)) { needChange = false; absentTicks = 0; feed.sawMotion = false; lastDet = null; steadyFrames = 0; }
     else if (missStreak > 0 && missStreak < 3 && Date.now() - lastShotAt > 1200) needChange = false; // keep retrying a card that wasn't read
     else return;
   }
@@ -256,7 +317,8 @@ function tick() {
     steadyFrames = same && moving < 10 ? steadyFrames + 1 : 0;
     lastDet = found; noCardSteady = 0;
     frameColor('ok');
-    if (steadyFrames < 1) { hint('Hold still…', true); return; }
+    // Pile mode waits one beat longer: a card pushed in by hand or a feeder is often still settling.
+    if (steadyFrames < (bulk() ? 2 : 1)) { hint('Hold still…', true); return; }
     capture(v, region, prefer, s);
   } else {
     lastDet = null; steadyFrames = 0;
