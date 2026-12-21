@@ -31,6 +31,11 @@ const FEED_MAX = 6;      // captures waiting or being read; past this the camera
 const FEED_PAR = 2;      // reads at once (most of a read is waiting on the network)
 
 const autoOn = () => state.settings.autoScan !== false;
+// Pile mode doesn't scan until you tap Start (setting up a phone stand shouldn't scan the table),
+// and pauses itself when no new card shows up for a while.
+let pileOn = false, pileIdleSince = 0;
+const PILE_IDLE_MS = 45000;
+const pileGated = () => bulk() && autoOn();
 // Deck check (#/scan/check/<deck id>): scan a real deck to compare it with the saved one. Uses pile
 // mode with its own tray, so it never mixes with cards being added to the collection.
 let checkId = null;
@@ -40,6 +45,7 @@ const session = () => checkId
   : (state.scanSession ||= { items: [], lock: null, finishMode: null, recent: [] });
 
 export async function render(el, param = '') {
+  pileOn = false;
   root = el;
   checkId = param.startsWith('check/') ? param.slice(6) : null;
   const checkDeck = checkId ? getRecord(checkId)?.data : null;
@@ -94,12 +100,13 @@ export async function render(el, param = '') {
     const b = e.target.closest('button'); if (!b) return;
     state.settings.scanMode = b.dataset.m; delete state.settings.rapid; save();
     root.querySelector('#sc-out').innerHTML = '';
-    resume(); drawOpts(); drawTray(); hint();
+    pileOn = false;
+    resume(); drawOpts(); drawTray(); drawShutter(); hint();
   };
   root.querySelector('#sc-lock').onclick = pickLock;
   root.querySelector('#sc-help').onclick = () => coach();
   root.querySelector('#sc-lens').onclick = nextLens;
-  root.querySelector('#sc-shoot').onclick = () => shoot();
+  root.querySelector('#sc-shoot').onclick = () => pileGated() ? togglePile() : shoot();
   root.querySelector('#sc-file').onchange = async e => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
@@ -177,7 +184,7 @@ function hint(text, lock = false) {
   const h = root?.querySelector('#sc-hint');
   if (!h) return;
   if (!text && Date.now() < flashUntil) return;
-  const t = text || (autoOn() ? (bulk() ? 'Swap in the next card' : 'Hold a card inside the corners') : 'Line up the card, then tap the button');
+  const t = text || (autoOn() ? (bulk() ? (pileOn ? 'Swap in the next card' : 'Set up, then tap Start') : 'Hold a card inside the corners') : 'Line up the card, then tap the button');
   h.innerHTML = `<i></i>${esc(t)}`;
   h.classList.toggle('lock', lock);
 }
@@ -209,6 +216,7 @@ async function startCamera() {
     layoutFrame();
     await setupLenses(want);
     root.querySelector('#sc-shoot').disabled = false;
+    drawShutter();
     hint();
     timer = setInterval(tick, 140);
     keepAwake(true);
@@ -277,7 +285,7 @@ function frameColor(c) {
   if (beam) beam.style.display = c === 'ok' ? 'none' : '';
 }
 
-function resume() { prevGray = null; stable = 0; needChange = false; missStreak = 0; analyze.paused = false; }
+function resume() { prevGray = null; stable = 0; needChange = false; missStreak = 0; analyze.paused = false; drawShutter(); }
 
 // Auto-scan loop (4× a second):
 //   1. Look for a card in the area around the frame (fast, small image).
@@ -290,6 +298,8 @@ function resume() { prevGray = null; stable = 0; needChange = false; missStreak 
 function tick() {
   if (!root?.isConnected) return stopCamera();
   if (!autoOn() || (busy && !bulk()) || analyze.paused || document.hidden || document.querySelector('.modal-bg, .coach')) return;
+  if (pileGated() && !pileOn) return;
+  if (pileGated() && Date.now() - pileIdleSince > PILE_IDLE_MS && !feed.running && !feed.q.length) { togglePile(false); hint('Paused · no new cards for a while'); return; }
   if (!bulk() && (tick.n = (tick.n || 0) + 1) % 2) return; // one card at a time doesn't need the fast pace
   if (bulk() && feed.q.length + feed.running >= FEED_MAX) { hint(`Catching up · ${feed.q.length + feed.running} reading`, true); return; }
   const v = root.querySelector('#sc-video');
@@ -325,7 +335,7 @@ function tick() {
     lastDet = null; steadyFrames = 0;
     frameColor('');
     noCardSteady = s.contrast >= 22 && moving < 6 ? noCardSteady + 1 : 0;
-    if (noCardSteady >= (bulk() ? 6 : 4)) {
+    if (!bulk() && noCardSteady >= 4) {
       noCardSteady = 0; lastShot = s.gray; lastShotAt = Date.now(); needChange = true; feed.sawMotion = false;
       if (bulk()) { const sm = shrink(snap(v), region); enqueue(cropCard(v, box, frame), { src: sm.src, region: sm.region }, s); }
       else analyze(s.big, { manual: false, frame: { src: snap(v), region } });
@@ -352,6 +362,26 @@ function capture(v, region, prefer, sample) {
   lastShot = sample?.gray || lastShot; lastShotAt = Date.now(); needChange = true; steadyFrames = 0; feed.sawMotion = false;
   if (bulk()) { const sm = shrink(src, region, ok ? det : null); return enqueue(card, sm, sample); }
   analyze(card, { manual: false, frame: { src, region, guess: ok ? det : null } });
+}
+
+function togglePile(on = !pileOn) {
+  pileOn = on;
+  if (on) { resume(); pileIdleSince = Date.now(); navigator.vibrate?.(15); }
+  drawShutter(); hint();
+}
+
+// Pile mode with auto-scan: the round button is Start / Pause. Otherwise it takes a picture.
+function drawShutter() {
+  const b = root?.querySelector('#sc-shoot');
+  if (!b) return;
+  const gated = pileGated();
+  b.classList.toggle('is-play', gated && !pileOn);
+  b.classList.toggle('is-pause', gated && pileOn);
+  b.setAttribute('aria-label', gated ? (pileOn ? 'Pause scanning' : 'Start scanning') : 'Scan card now');
+  let lab = root.querySelector('#sc-shoot-lab');
+  if (!lab) { lab = document.createElement('div'); lab.id = 'sc-shoot-lab'; lab.className = 'shutter-lab'; b.after(lab); }
+  lab.textContent = gated ? (pileOn ? 'Pause' : 'Start') : '';
+  lab.hidden = !gated;
 }
 
 function shoot() {
@@ -383,6 +413,7 @@ function shrink(src, region, det = null) {
 // A capture goes into the tray straight away (as a "reading" tile) and is identified in the background.
 function enqueue(card, frame, sample) {
   const s = session();
+  pileIdleSince = Date.now();
   const seq = ++feed.seq, id = 'p' + seq + '-' + Date.now().toString(36);
   s.items.unshift({ id, key: null, card: null, qty: 1, conf: false, pending: true, shot: thumb(card), at: Date.now() });
   drawTray();
@@ -668,7 +699,7 @@ function drawTray() {
   const finishBtn = game === 'mtg' ? ['foil', 'Foil'] : ['reverseHolofoil', 'Reverse'];
   box.innerHTML = `<div class="tray glass">
     <div class="tray-head">
-      <div><b class="mono">${n}</b> <span class="muted">card${n === 1 ? '' : 's'}</span> · <span class="mono">${money(value)}</span>${flagged ? ` · <span class="flag">${flagged} to check</span>` : ''}${reading ? ` · <span class="muted">${reading} reading</span>` : ''}${rate ? ` · <span class="muted mono">${rate}/min</span>` : ''}</div>
+      <div><b class="mono">${n}</b> <span class="muted">card${n === 1 ? '' : 's'}</span>${showPrices() ? ` · <span class="mono">${money(value)}</span>` : ''}${flagged ? ` · <span class="flag">${flagged} to check</span>` : ''}${reading ? ` · <span class="muted">${reading} reading</span>` : ''}${rate ? ` · <span class="muted mono">${rate}/min</span>` : ''}</div>
       <span class="spacer"></span>
       <button class="chip ${fm ? 'on' : ''}" id="tr-fin" data-f="${finishBtn[0]}">${finishBtn[1]}</button>
       ${n ? (checkId ? `<button class="btn sm primary" id="tr-compare">Compare with deck</button>` : `<button class="btn sm primary" id="tr-done">Review &amp; add</button>`) : ''}

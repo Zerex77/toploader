@@ -2232,3 +2232,12 @@ html.kb-open .modal.builder-sheet { height: calc(var(--vv-h, 100dvh) - 10px); ma
 .linkbtn { all: unset; text-decoration: underline; cursor: pointer; font-weight: 600; }
 .rv-tags { display: flex; gap: 4px; margin: 3px 0 1px; }
 .rv-open .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* v3.42: Pile mode Start / Pause button */
+.shutter-row { flex-direction: column; align-items: center; gap: 4px; }
+.shutter.is-play::after, .shutter.is-pause::after { inset: 17px; border-radius: 0; }
+.shutter.is-play::after { inset: 17px 15px 17px 21px; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.shutter.is-pause::after { clip-path: polygon(0 0, 36% 0, 36% 100%, 0 100%, 0 0, 64% 0, 100% 0, 100% 100%, 64% 100%, 64% 0); }
+.shutter.is-play { border-color: var(--accent, #2bb0a6); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent, #2bb0a6) 25%, transparent); animation: start-pulse 1.8s ease-in-out infinite; }
+@keyframes start-pulse { 50% { box-shadow: 0 0 0 11px color-mix(in srgb, var(--accent, #2bb0a6) 8%, transparent); } }
+.shutter-lab { font-size: 12px; font-weight: 600; color: var(--text); text-shadow: 0 1px 3px rgba(0,0,0,.6); }
