@@ -104,7 +104,8 @@ export async function recognizeByPicture(source, region, game, { guess = null } 
   const m = await locateAndMatch(source, region, game, { guess });
   if (!m || !m.near.length || m.near[0].d > MAYBE) return null;
   const near = m.near;
-  const ids = near.slice(0, 6).map(n => n.id);
+  // Same-art printings can be many (reprints, promos): fetch enough of them to choose between.
+  const ids = near.filter((n, k) => k < 6 || n.d <= near[0].d + SAME_ART).slice(0, 12).map(n => n.id);
   const cards = game === 'mtg'
     ? (await mtgCollection(ids.map(id => ({ id })))).found
     : await pokemonByIds(ids);
@@ -125,7 +126,7 @@ export async function locateAndMatch(source, region, game, { guess = null } = {}
   const g = c.getContext('2d', { willReadFrequently: true });
   const test = det => {
     extractCard(source, det, c, W, H);
-    const near = nearest(idx.hash, cardHash(g.getImageData(0, 0, W, H).data, W, H, game), 6);
+    const near = nearest(idx.hash, cardHash(g.getImageData(0, 0, W, H).data, W, H, game), 12);
     return near[0] ? { det, near, d: near[0].d } : null;
   };
   let best = null;

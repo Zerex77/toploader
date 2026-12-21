@@ -169,6 +169,15 @@ export function parseMtg(top, bottom) {
   return { name, set, number: num ? num.replace(/^0+(?=\d)/, '') : null };
 }
 
+// Just the printing line at the bottom left of a modern Magic card ("0214 R" / "KLD • EN"):
+// tells apart printings that share the same art (a set release, its promo, a reprint).
+export async function readMtgPrinting(card) {
+  const b = band(card, 0.02, 0.88, 0.6, 0.1, 3);
+  const [b1, b2] = await Promise.all([ocr(b, { psm: 11 }), ocr(b, { digits: true })]);
+  const r = parseMtg('', b1 + '\n' + b2);
+  return { set: r.set, number: r.number };
+}
+
 // Returns {read, raw, candidates}
 export async function recognize(card, game) {
   if (game === 'pokemon') {

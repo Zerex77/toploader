@@ -148,6 +148,7 @@ export function normMtg(c) {
     oracle: (c.oracle_text ?? (c.card_faces || []).map(f => f.oracle_text).join('\n')) || '',
     produced: c.produced_mana || null, cmcValue: c.cmc, isCommander: /Legendary.*Creature|can be your commander/i.test((c.type_line || '') + ' ' + (c.oracle_text || '')),
     variants, trend: null, treat: treatments(c), artist: c.artist || '',
+    promo: !!c.promo, setType: c.set_type || '',
     tokens: (c.all_parts || []).filter(x => x.component === 'token' || /^Token/.test(x.type_line || '')).map(x => ({ id: x.id, name: x.name })),
     buy: [
       pu.tcgplayer && { name: 'TCGplayer', url: pu.tcgplayer },

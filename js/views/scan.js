@@ -7,13 +7,14 @@
 import { activeGame } from '../config.js';
 import { flash } from '../motion.js';
 import { esc, money, toast, modal, confirmBox, debounce, searchIcon } from '../ui.js';
-import { cropFromFile, recognize, recognizeInSet, getOcr, frameSample, frameDiff, cropCard, viewRegion, findCard, extractCard, MIN_CARD_SCORE } from '../scanner.js';
+import { cropFromFile, recognize, recognizeInSet, readMtgPrinting, getOcr, frameSample, frameDiff, cropCard, viewRegion, findCard, extractCard, MIN_CARD_SCORE } from '../scanner.js';
 import { openSearch, resultRow, binders } from './add.js';
 import { addItem, state, save, batch, defaultFinish, priceFor, cacheCard, showPrices } from '../store.js';
 import { setScanResult } from '../scanstate.js';
 import { loadSet, setDirectory, itemSetId } from '../sets.js';
 import { finishLabel } from '../api/cards.js';
 import { loadPokemonNames } from '../api/pokemon.js';
+import { mtgBySetNumber } from '../api/mtg.js';
 import { loadIndex, indexReady, recognizeByPicture } from '../cardindex.js';
 import { getRecord } from '../store.js';
 import { norm, isBasic } from '../decklist.js';
@@ -459,22 +460,67 @@ const readLineOf = r => game === 'pokemon'
   : `${r.read.name || '?'}${r.read.set ? ` · ${r.read.set}` : ''}${r.read.number ? ` #${r.read.number}` : ''}`;
 
 // Recognise: by picture first (fast, works through glare and on foils), text reading as the backup.
+// Picture matches this close are trusted outright; looser ones are checked against the card's text.
+const SURE_PIC = 14;
+
 async function identify(cardCanvas, frame, g = game, lock = lockEntry) {
   const game = g, lockEntry = lock;
   let pic = null;
   if (frame && (game === 'mtg' || game === 'pokemon') && indexReady(game)) {
     pic = await recognizeByPicture(frame.src, frame.region, game, { guess: frame.guess }).catch(e => { console.warn('picture match', e); return null; });
+    if (pic) pic = await settlePrinting(pic, game, lockEntry);
   }
   const fromPic = p => ({ read: { name: p.candidates[0].name, number: p.candidates[0].number, set: p.candidates[0].setCode }, raw: {}, candidates: p.candidates, confident: p.confident, by: 'picture', dist: p.dist, card: p.card });
-  if (pic?.confident) return fromPic(pic);
-  // Not sure from the picture (or no index yet): read the text too, and let the two agree.
+  if (pic?.confident && pic.dist <= SURE_PIC) return fromPic(pic);
+  // Not certain from the picture alone: read the text too, and let the two agree.
   const card = pic?.card || cardCanvas;
   const r = lockEntry && bulk() ? await recognizeInSet(card, game, lockEntry) : await recognize(card, game);
   if (!pic) return r;
-  const agree = r.candidates.find(c => pic.candidates.some(p => p.key === c.key));
-  if (agree) return { ...fromPic(pic), candidates: [agree, ...pic.candidates.filter(p => p.key !== agree.key)], confident: true, by: 'picture+text' };
-  if (r.confident) return r;
-  return fromPic(pic);
+  const sameName = c => pic.candidates.find(p => p.name === c.name);
+  const agree = r.candidates.find(c => pic.candidates.some(p => p.key === c.key)) || (r.candidates[0] && sameName(r.candidates[0]) ? r.candidates[0] : null);
+  if (agree) {
+    // Same card both ways. Keep the printing the picture/printing line settled on, unless the text read an exact set+number.
+    const exact = r.confident && r.read?.set && agree.setCode === r.read.set;
+    const lead = exact ? agree : (pic.candidates.find(p => p.name === agree.name) || agree);
+    return { ...fromPic(pic), candidates: [lead, ...pic.candidates.filter(p => p.key !== lead.key)], confident: true, by: 'picture+text' };
+  }
+  // The text clearly names a different card: believe the text.
+  if (r.confident && r.candidates.length) return r;
+  // Text unreadable: a picture match that was confident still stands, but gets flagged for a look.
+  return { ...fromPic(pic), confident: pic.confident && !r.read?.name };
+}
+
+// Several printings share the same art (a set release, its promo, a reprint): the picture can't tell
+// them apart, so decide on purpose instead of taking whichever happened to score a hair better.
+// 1. The locked set. 2. Magic: read the set code and number printed at the bottom left.
+// 3. Otherwise the likeliest printing: a set already seen in this pile, then a regular (non-promo,
+// plain-numbered, no special treatment) printing.
+async function settlePrinting(pic, game, lock) {
+  const top = pic.candidates[0];
+  const same = pic.candidates.filter(c => c.name === top.name);
+  if (same.length < 2) return pic;
+  const setOf = c => game === 'mtg' ? String(c.setCode || '').toLowerCase() : String(c.setId || '');
+  let pick = lock ? same.find(c => setOf(c) === lock.id) : null;
+  if (!pick && game === 'mtg' && pic.card) {
+    const r = await readMtgPrinting(pic.card).catch(() => null);
+    if (r?.set) {
+      const n = x => String(x || '').replace(/^0+(?=\d)/, '');
+      pick = same.find(c => c.setCode === r.set && (!r.number || n(c.number) === r.number)) || same.find(c => c.setCode === r.set);
+      if (!pick && r.number) {
+        const ex = await mtgBySetNumber(r.set, r.number).catch(() => null);
+        if (ex && ex.name === top.name) pick = ex;
+      }
+    }
+  }
+  if (!pick) {
+    const recent = new Set((session().recent || []).map(x => String(x.setId || '').toLowerCase()));
+    const prior = c => (recent.has(setOf(c).toLowerCase()) ? 4 : 0)
+      + (c.promo || c.setType === 'promo' || /promo/i.test(c.set || '') ? 0 : 2)
+      + (/^\d+$/.test(String(c.number || '')) ? 1 : 0)
+      + ((c.treat || []).length ? 0 : 1);
+    pick = same.map((c, k) => [c, prior(c) - k * 0.01]).sort((a, b) => b[1] - a[1])[0][0];
+  }
+  return { ...pic, candidates: [pick, ...pic.candidates.filter(c => c.key !== pick.key)] };
 }
 
 async function analyze(cardCanvas, { manual, frame = null }) {
