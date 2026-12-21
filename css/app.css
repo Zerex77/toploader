@@ -2241,3 +2241,4 @@ html.kb-open .modal.builder-sheet { height: calc(var(--vv-h, 100dvh) - 10px); ma
 .shutter.is-play { border-color: var(--accent, #2bb0a6); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent, #2bb0a6) 25%, transparent); animation: start-pulse 1.8s ease-in-out infinite; }
 @keyframes start-pulse { 50% { box-shadow: 0 0 0 11px color-mix(in srgb, var(--accent, #2bb0a6) 8%, transparent); } }
 .shutter-lab { font-size: 12px; font-weight: 600; color: var(--text); text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.rv-report { display: block; margin: 14px auto 2px; font-size: 13px; font-weight: 500; opacity: .75; text-align: center; }

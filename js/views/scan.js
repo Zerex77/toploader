@@ -4,7 +4,7 @@
 //            duplicates stack, unsure reads are flagged; review and add them all at the end.
 // Set lock (bulk): when the pile is from one set, only the card number is read and matched
 // against that set's list on the phone — the fastest and most reliable way to scan bulk.
-import { activeGame } from '../config.js';
+import { activeGame, APP_VERSION } from '../config.js';
 import { flash } from '../motion.js';
 import { esc, money, toast, modal, confirmBox, debounce, searchIcon } from '../ui.js';
 import { cropFromFile, recognize, recognizeInSet, readMtgPrinting, getOcr, frameSample, frameDiff, cropCard, viewRegion, findCard, extractCard, MIN_CARD_SCORE } from '../scanner.js';
@@ -445,9 +445,7 @@ async function readJob(job) {
   const s = session();
   const i = s.items.findIndex(x => x.id === job.id);
   if (i < 0) return; // removed meanwhile
-  const log = (window.__scanLog ||= []);
-  log.push({ at: Date.now(), read: r ? readLineOf(r) : '?', found: r?.candidates.length || 0, sure: !!r?.confident, top: r?.candidates[0]?.key || null, bulk: true, by: r?.by || 'text', dist: r?.dist ?? null });
-  if (log.length > 40) log.shift();
+  const entry = logScan(r, r?.card || job.card, job.id, job.lock);
   if (!r || !r.candidates.length) {
     // Card still sitting there and nothing newer captured: give it one more look.
     if (!job.tries && feed.seq === job.seq && needChange && Date.now() - lastShotAt < 4000) {
@@ -467,10 +465,11 @@ async function readJob(job) {
   const conf = !!r.confident;
   // Same card as the one before it: stack them.
   const prev = s.items[i + 1];
-  if (prev && !prev.pending && prev.key === c.key && (prev.finish || null) === finish && prev.conf === conf) { prev.qty++; prev.at = Date.now(); s.items.splice(i, 1); }
+  if (prev && !prev.pending && prev.key === c.key && (prev.finish || null) === finish && prev.conf === conf) { prev.qty++; prev.at = Date.now(); s.items.splice(i, 1); entry.item = prev.id; }
   else Object.assign(s.items[i], { pending: false, key: c.key, card: slim(c), alts: r.candidates.slice(1, 8).map(slim), finish, conf, shot: undefined });
-  s.recent = [{ game: c.game, setId: c.game === 'mtg' ? (c.setCode || '').toLowerCase() : (c.setId || ''), name: c.set }, ...(s.recent || [])].slice(0, 6);
+  if (conf) s.recent = [{ game: c.game, setId: c.game === 'mtg' ? (c.setCode || '').toLowerCase() : (c.setId || ''), name: c.set }, ...(s.recent || [])].slice(0, 6);
   save(); drawTray();
+  watchLock(r, job.lock);
   if (!conf) navigator.vibrate?.([20, 40, 20]);
   const p = priceOf({ card: c, finish: s.finishMode });
   if (!feed.q.length) { hint(`${conf ? '+' : '? '}${c.name}${p != null ? ' · ' + money(p) : ''}`, true); flashUntil = Date.now() + 1200; }
@@ -486,11 +485,76 @@ async function keepAwake(on) {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && stream) keepAwake(true); });
 
+/* ---------- scan report (to diagnose misreads) ---------- */
+// Keeps the last 60 reads: a small picture of what the camera captured, what each method read,
+// and the top guesses. "Share scan report" packs it with what you corrected the cards to.
+const LOG_KEY = 'toploader:scanlog';
+function scanLog() {
+  if (!window.__scanLog) { try { window.__scanLog = JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); } catch { window.__scanLog = []; } }
+  return window.__scanLog;
+}
+function logScan(r, cardCanvas, itemId, lock) {
+  const log = scanLog();
+  let pic = '';
+  try {
+    const c = document.createElement('canvas'); c.width = 150; c.height = 210;
+    c.getContext('2d').drawImage(cardCanvas, 0, 0, 150, 210);
+    pic = c.toDataURL('image/jpeg', 0.6);
+  } catch { /* no picture */ }
+  const short = c => c && { name: c.name, set: c.setCode || c.setId || c.set || '', setName: c.set || '', number: c.number || '', key: c.key, promo: !!c.promo };
+  const entry = {
+    at: Date.now(), v: APP_VERSION, game, item: itemId, by: r?.by || (r ? 'text' : 'none'), sure: !!r?.confident, dist: r?.dist ?? null,
+    read: r?.read ? { name: r.read.name || '', set: r.read.set || '', number: r.read.number || '' } : null,
+    raw: r?.raw ? { top: String(r.raw.top || '').slice(0, 160), bottom: String(r.raw.bottom || '').slice(0, 160) } : null,
+    lock: lock ? (session().lock?.id || 'on') : '',
+    picked: short(r?.candidates?.[0]), others: (r?.candidates || []).slice(1, 6).map(short), pic,
+  };
+  log.push(entry);
+  while (log.length > 60) log.shift();
+  try { localStorage.setItem(LOG_KEY, JSON.stringify(log)); } catch { log.splice(0, 20); }
+  return entry;
+}
+
+async function shareScanReport() {
+  const log = scanLog();
+  if (!log.length) return toast('Scan a few cards first');
+  const items = [...(state.scanSession?.items || []), ...(state.checkSession?.items || [])];
+  const final = id => { const it = items.find(x => x.id === id); return it?.card ? { name: it.card.name, set: it.card.setCode || it.card.setId || it.card.set || '', number: it.card.number || '', key: it.key } : null; };
+  const rows = log.map(e => ({ ...e, now: e.item ? final(e.item) : null }));
+  const wrong = rows.filter(e => e.now && e.picked && e.now.key !== e.picked.key).length;
+  const cell = c => c ? `${esc(c.name)}<br><small>${esc(c.set)} #${esc(c.number)}${c.promo ? ' · promo' : ''}</small>` : '<i>none</i>';
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Toploader scan report</title>
+<style>body{font:14px system-ui;margin:16px;background:#111;color:#eee}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #333;padding:6px;vertical-align:top;text-align:left}img{width:90px;border-radius:4px}.bad{background:#3a1d1d}small{color:#aaa}</style></head><body>
+<h2>Toploader scan report</h2><p>${rows.length} reads · ${wrong} changed by hand afterwards · app ${esc(APP_VERSION)} · ${new Date().toLocaleString()}</p>
+<table><tr><th>Captured</th><th>Scanner picked</th><th>Now in tray</th><th>How</th><th>Text read</th><th>Other guesses</th></tr>
+${rows.slice().reverse().map(e => `<tr class="${e.now && e.picked && e.now.key !== e.picked.key ? 'bad' : ''}"><td>${e.pic ? `<img src="${e.pic}">` : ''}</td><td>${cell(e.picked)}</td><td>${e.now ? cell(e.now) : '<small>—</small>'}</td><td>${esc(e.by)}${e.sure ? ' ✓' : ' ?'}<br><small>dist ${e.dist ?? '–'}${e.lock ? ' · lock ' + esc(e.lock) : ''}</small></td><td><small>${esc(e.read?.name || '')} ${esc(e.read?.set || '')} ${esc(e.read?.number || '')}<br>${esc(e.raw?.top || '').replace(/\n/g, ' / ')}<br>${esc(e.raw?.bottom || '').replace(/\n/g, ' / ')}</small></td><td><small>${e.others.map(o => `${esc(o.name)} (${esc(o.set)} #${esc(o.number)})`).join('<br>')}</small></td></tr>`).join('')}
+</table><script type="application/json" id="data">${JSON.stringify(rows).replace(/</g, '\\u003c')}</script></body></html>`;
+  const file = new File([html], `toploader-scan-report-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.html`, { type: 'text/html' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Toploader scan report' }); return; }
+  } catch (e) { if (e?.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
 const readLineOf = r => game === 'pokemon'
   ? `${r.read.name || '?'}${r.read.number ? ` · #${r.read.number}${r.read.setTotal ? '/' + r.read.setTotal : ''}` : ''}`
   : `${r.read.name || '?'}${r.read.set ? ` · ${r.read.set}` : ''}${r.read.number ? ` #${r.read.number}` : ''}`;
 
 // Recognise: by picture first (fast, works through glare and on foils), text reading as the backup.
+const setKeyOf = (c, game) => game === 'mtg' ? String(c.setCode || '').toLowerCase() : String(c.setId || '');
+
+// A set lock that keeps not matching what the picture clearly sees is wrong: turn it off.
+let lockMisses = 0;
+function watchLock(r, lock) {
+  if (!lock || !session().lock) { lockMisses = 0; return; }
+  const top = r?.candidates?.[0];
+  if (!top || r.by === 'text') return;
+  const inSet = setKeyOf(top, top.game) === session().lock.id;
+  lockMisses = inSet ? 0 : lockMisses + (r.confident ? 1 : 0);
+  if (lockMisses >= 3) { lockMisses = 0; setLock(null, { quiet: true }); toast('Set lock turned off · these cards are from other sets'); }
+}
+
 // Picture matches this close are trusted outright; looser ones are checked against the card's text.
 const SURE_PIC = 14;
 
@@ -505,7 +569,11 @@ async function identify(cardCanvas, frame, g = game, lock = lockEntry) {
   if (pic?.confident && pic.dist <= SURE_PIC) return fromPic(pic);
   // Not certain from the picture alone: read the text too, and let the two agree.
   const card = pic?.card || cardCanvas;
-  const r = lockEntry && bulk() ? await recognizeInSet(card, game, lockEntry) : await recognize(card, game);
+  // A set lock only narrows the text read when the picture agrees the card is from that set
+  // (or there's no picture match): a wrong lock must never turn a good picture match into a miss.
+  const lockId = session().lock?.id;
+  const lockFits = lockEntry && (!pic || !lockId || pic.candidates.some(c => setKeyOf(c, game) === lockId));
+  const r = lockFits && bulk() ? await recognizeInSet(card, game, lockEntry) : await recognize(card, game);
   if (!pic) return r;
   const sameName = c => pic.candidates.find(p => p.name === c.name);
   const agree = r.candidates.find(c => pic.candidates.some(p => p.key === c.key)) || (r.candidates[0] && sameName(r.candidates[0]) ? r.candidates[0] : null);
@@ -517,8 +585,8 @@ async function identify(cardCanvas, frame, g = game, lock = lockEntry) {
   }
   // The text clearly names a different card: believe the text.
   if (r.confident && r.candidates.length) return r;
-  // Text unreadable: a picture match that was confident still stands, but gets flagged for a look.
-  return { ...fromPic(pic), confident: pic.confident && !r.read?.name };
+  // The text was unreadable or unsure (foreign-language cards, glare, busy frames): the picture stands.
+  return fromPic(pic);
 }
 
 // Several printings share the same art (a set release, its promo, a reprint): the picture can't tell
@@ -568,9 +636,7 @@ async function analyze(cardCanvas, { manual, frame = null }) {
     if (!root.isConnected) return;
     lastCapture = cardCanvas; lastRead = readLineOf(r);
     // Small rolling log of recent reads (handy when diagnosing scans from the console).
-    const log = (window.__scanLog ||= []);
-    log.push({ at: Date.now(), read: lastRead, found: r.candidates.length, sure: !!r.confident, top: r.candidates[0]?.key || null, bulk: bulk(), by: r.by || 'text', dist: r.dist ?? null });
-    if (log.length > 40) log.shift();
+    logScan(r, cardCanvas, null, lockEntry);
     const results = analyze.results = r.candidates;
     if (bulk()) return onBulkResult(r, cardCanvas, manual);
 
@@ -667,7 +733,7 @@ function addToTray(c, { conf = true, alts = [] } = {}) {
   const same = s.items.find(i => i.key === c.key && (i.finish || null) === finish && i.conf === conf);
   if (same && s.items.indexOf(same) < 3) { same.qty++; same.at = Date.now(); }
   else s.items.unshift({ id: 'i' + Date.now() + Math.random().toString(36).slice(2, 5), key: c.key, card: slim(c), alts: alts.map(slim), qty: 1, finish, conf, at: Date.now() });
-  s.recent = [{ game: c.game, setId: c.game === 'mtg' ? (c.setCode || '').toLowerCase() : (c.setId || ''), name: c.set }, ...(s.recent || [])].slice(0, 6);
+  if (conf) s.recent = [{ game: c.game, setId: c.game === 'mtg' ? (c.setCode || '').toLowerCase() : (c.setId || ''), name: c.set }, ...(s.recent || [])].slice(0, 6);
   save(); drawTray();
 }
 
@@ -841,7 +907,8 @@ function review() {
     <p class="small muted" style="margin:0 0 6px">Tap a card to fix it. Use − to drop a double scan.</p>
     <div class="list rv-list" id="rv-list" style="max-height:38vh;overflow:auto"></div>
     <button class="btn primary block" id="rv-add" style="margin-top:12px"></button>
-    <button class="btn block" id="rv-clear" style="margin-top:6px">Clear tray</button>`);
+    <button class="btn block" id="rv-clear" style="margin-top:6px">Clear tray</button>
+    <button class="linkbtn rv-report" id="rv-report">Share scan report (helps fix misreads)</button>`);
   const keep = () => { s.binder = m.el.querySelector('#rv-binder').value.trim(); s.condition = m.el.querySelector('#rv-cond').value; };
   const draw = () => {
     const ok = s.items.filter(i => i.card), missing = s.items.filter(i => !i.card);
@@ -899,6 +966,7 @@ function review() {
     save(); drawTray(); m.close();
     toast(`Added ${n} card${n === 1 ? '' : 's'}`, 3000);
   };
+  m.el.querySelector('#rv-report').onclick = () => { keep(); shareScanReport(); };
   m.el.querySelector('#rv-clear').onclick = async () => {
     const len = s.items.length;
     m.close();
@@ -973,12 +1041,14 @@ function coach() {
     </ol>
     <label class="row" style="gap:10px;margin:0 0 16px;color:#C6CFDB;font-size:14px"><input type="checkbox" id="coach-auto" ${autoOn() ? 'checked' : ''}> Scan automatically (turn off to use the round button instead)</label>
     <button class="btn primary block" id="coach-ok">Got it</button>
+    <button class="linkbtn rv-report" id="coach-report">Share scan report (helps fix misreads)</button>
   </div>`;
   wrap.appendChild(el);
   analyze.paused = true;
   el.querySelector('#coach-auto').onchange = e => { state.settings.autoScan = e.target.checked; save(); };
   const done = () => { state.settings.scanCoached = true; save(); el.remove(); resume(); hint(); };
   el.querySelector('#coach-ok').onclick = done;
+  el.querySelector('#coach-report').onclick = () => shareScanReport();
   el.addEventListener('keydown', e => { if (e.key === 'Escape') done(); });
   setTimeout(() => el.querySelector('#coach-ok').focus(), 50);
 }
